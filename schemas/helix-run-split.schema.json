@@ -2,15 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/bonginkan/fairy_tale/schemas/helix-run-split.schema.json",
   "title": "Helix run split record",
-  "description": "Structural floor for a Helix run split record. scripts/helix_split_check.py is authoritative for pace, ordering, warp, and attribution semantics.",
+  "description": "Structural floor for a Helix run split record. Version 1.1 records a deliverable without a round cap; 1.0 records keep round_cap on every run. scripts/helix_split_check.py is authoritative for pace, ordering, warp, and attribution semantics.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "run", "clock", "pace", "warps_used", "rounds", "time_sinks", "void"],
-  "if": { "properties": { "run": { "properties": { "category": { "const": "deliverable" } }, "required": ["category"] } } },
+  "if": { "properties": { "schema_version": { "const": "1.1" }, "run": { "properties": { "category": { "const": "deliverable" } }, "required": ["category"] } }, "required": ["schema_version", "run"] },
   "then": { "not": { "anyOf": [ { "required": ["round_cap"] }, { "required": ["third_round_cause"] } ] } },
   "else": { "required": ["round_cap"] },
   "properties": {
-    "schema_version": { "const": "1.0" },
+    "schema_version": { "enum": ["1.1", "1.0"] },
     "run": {
       "type": "object",
       "additionalProperties": false,

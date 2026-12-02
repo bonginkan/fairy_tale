@@ -127,6 +127,22 @@ def main() -> int:
     expect_schema(deliverable_cause, valid=False, label="schema rejects a third-round cause on a deliverable")
     expect_validator(deliverable_cause, valid=False, label="validator rejects a third-round cause on a deliverable")
 
+    # 1.0 records were written while every run carried round_cap; they still
+    # read by that rule, so an old deliverable at the cap stays valid and one
+    # past it still needs a named cause.
+    legacy_deliverable = copy.deepcopy(sample)
+    legacy_deliverable["schema_version"] = "1.0"
+    legacy_deliverable["run"]["category"] = "deliverable"
+    legacy_deliverable["pace"]["target_minutes"] = 45
+    legacy_deliverable["time_sinks"][0]["minutes"] = 13
+    expect_schema(legacy_deliverable, valid=True, label="schema admits a 1.0 deliverable with a round cap")
+    expect_validator(legacy_deliverable, valid=True, label="validator admits a 1.0 deliverable with a round cap")
+
+    legacy_uncapped = copy.deepcopy(legacy_deliverable)
+    del legacy_uncapped["round_cap"]
+    expect_schema(legacy_uncapped, valid=False, label="schema requires round_cap on a 1.0 deliverable")
+    expect_validator(legacy_uncapped, valid=False, label="validator requires round_cap on a 1.0 deliverable")
+
     code_uncapped = copy.deepcopy(sample)
     del code_uncapped["round_cap"]
     expect_schema(code_uncapped, valid=False, label="schema requires a round cap for code")

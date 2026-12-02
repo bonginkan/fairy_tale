@@ -21,7 +21,10 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"
+# 1.0 records predate the uncapped deliverable: every run carried round_cap and
+# a round past it needed a named cause. They are still read by that rule.
+LEGACY_SCHEMA_VERSIONS = ("1.0",)
 DEFAULT_SAMPLE = ROOT / "examples" / "helix-run-split.json"
 
 TOP_REQUIRED = {
@@ -109,8 +112,9 @@ def validate_record(record: Any) -> tuple[list[Finding], dict[str, Any]]:
         f(Finding("unknown_key", "$", f"unknown key {extra}"))
     if findings:
         return findings, verdict
-    if record["schema_version"] != SCHEMA_VERSION:
-        f(Finding("schema_version", "$.schema_version", f"expected {SCHEMA_VERSION}"))
+    version = record["schema_version"]
+    if version != SCHEMA_VERSION and version not in LEGACY_SCHEMA_VERSIONS:
+        f(Finding("schema_version", "$.schema_version", f"expected {SCHEMA_VERSION} (or legacy {LEGACY_SCHEMA_VERSIONS})"))
 
     # run
     run = record["run"]
@@ -214,7 +218,9 @@ def validate_record(record: Any) -> tuple[list[Finding], dict[str, Any]]:
         rounds = len(rounds_seen)
     elif rounds != len(rounds_seen):
         f(Finding("round_count", "$.rounds", f"rounds={rounds} but findings_returned records {len(rounds_seen)}"))
-    uncapped = isinstance(category, str) and category in UNCAPPED_CATEGORIES
+    uncapped = (
+        version == SCHEMA_VERSION and isinstance(category, str) and category in UNCAPPED_CATEGORIES
+    )
     cap = record.get("round_cap")
     if uncapped:
         # A deliverable has no round cap, so there is no cap to pass and no
@@ -479,6 +485,23 @@ def selftest() -> int:
         r["round_cap_disposition"] = ["https://github.com/example-org/example-repo/issues/9"]
     expect_code("third round without a cause", _mutate(base, third_round_no_cause), "round_cap")
 
+    def legacy_deliverable_capped(r: dict[str, Any]) -> None:
+        r["schema_version"] = "1.0"
+        r["run"]["category"] = "deliverable"
+        r["pace"]["target_minutes"] = 45
+        r["time_sinks"][0]["minutes"] = 13
+    expect_pass("1.0 deliverable with a round cap still reads", _mutate(base, legacy_deliverable_capped), "over_pace")
+
+    def legacy_deliverable_third_round(r: dict[str, Any]) -> None:
+        legacy_deliverable_capped(r)
+        r["clock"]["findings_returned"].append({"round": 3, "at": "2026-01-01T09:52:00Z", "finding_count": 0})
+        r["rounds"] = 3
+    expect_code("1.0 deliverable past the cap still needs a cause", _mutate(base, legacy_deliverable_third_round), "round_cap")
+
+    def unknown_version(r: dict[str, Any]) -> None:
+        r["schema_version"] = "0.9"
+    expect_code("unknown schema version", _mutate(base, unknown_version), "schema_version")
+
     def code_without_cap(r: dict[str, Any]) -> None:
         del r["round_cap"]
     expect_code("code run without a round cap", _mutate(base, code_without_cap), "missing_key")
@@ -559,7 +582,7 @@ def selftest() -> int:
 
     for failure in failures:
         print(f"SELFTEST FAIL {failure}")
-    total = 34
+    total = 37
     print(f"helix split self-controls: {total - len(failures)}/{total} passed")
     return 1 if failures else 0
 

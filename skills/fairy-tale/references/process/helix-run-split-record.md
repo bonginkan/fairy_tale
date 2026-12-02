@@ -10,6 +10,7 @@ python3 scripts/helix_split_check.py validate --record <record.json>
 ```
 
 ```text
+schema_version: 1.1   (1.0 records are still read by the 1.0 rule: round_cap on every run)
 run:
   run_id / repo / effort ref (issue or PR URL):
   category (any_percent_dev | full_percent_prod | deliverable):

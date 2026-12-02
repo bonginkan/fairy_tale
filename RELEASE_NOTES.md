@@ -32,8 +32,9 @@
   decider, while the other items keep being fixed: the fix map marks the
   item pending, the other fixes go to re-review on a new head, and the final
   sign-off follows the decider's recorded choice. The split record and its
-  validator follow: a `deliverable` run records any number of rounds without
-  `round_cap` or a third-round cause, and code still requires the cap.
+  validator follow at schema version 1.1: a `deliverable` run records any
+  number of rounds without `round_cap` or a third-round cause, and code still
+  requires the cap. Existing 1.0 records still validate by the 1.0 rule.
 - **Unchanged.** Two sign-offs on the same version, no self sign-off, sign-offs
   re-collected on a changed head, and the safety floor stopping work in any
   round. The Loop Communication card adds what a review request carries
