@@ -26,9 +26,12 @@
 - **Rounds are shortened, not capped.** Code keeps the W4 round cap and issue
   deferral. A document, slide deck, sheet, or client-facing message has no
   round cap: rounds continue, fixing ledger items, until the sign-offs are in.
-  Only an item on which the reviewers' verdicts split and which no reviewer
-  can settle — what may be shared, a value, a policy — goes to the entry
-  sheet's decider, while the other items keep being fixed.
+  Only an item no reviewer can settle — one on which the reviewers' verdicts
+  split, or one both reviewers mark as needing the decider's judgment, such
+  as what may be shared, a value, or a policy — goes to the entry sheet's
+  decider, while the other items keep being fixed. The split record and its
+  validator follow: a `deliverable` run records any number of rounds without
+  `round_cap` or a third-round cause, and code still requires the cap.
 - **Unchanged.** Two sign-offs on the same version, no self sign-off, sign-offs
   re-collected on a changed head, and the safety floor stopping work in any
   round. The Loop Communication card adds what a review request carries

@@ -5,7 +5,10 @@
   "description": "Structural floor for a Helix run split record. scripts/helix_split_check.py is authoritative for pace, ordering, warp, and attribution semantics.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "run", "clock", "pace", "warps_used", "rounds", "round_cap", "time_sinks", "void"],
+  "required": ["schema_version", "run", "clock", "pace", "warps_used", "rounds", "time_sinks", "void"],
+  "if": { "properties": { "run": { "properties": { "category": { "const": "deliverable" } }, "required": ["category"] } } },
+  "then": { "not": { "anyOf": [ { "required": ["round_cap"] }, { "required": ["third_round_cause"] } ] } },
+  "else": { "required": ["round_cap"] },
   "properties": {
     "schema_version": { "const": "1.0" },
     "run": {

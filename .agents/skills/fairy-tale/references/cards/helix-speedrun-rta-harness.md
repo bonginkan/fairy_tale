@@ -86,11 +86,12 @@ failure. A warp outside this list is not a warp until the owner adds it.
   owner's reply is the concurrence. A deliverable that cannot ship around a
   deferred finding — a document, slide deck, sheet, or client-facing message —
   has no round cap: rounds continue, fixing ledger items, until the required
-  sign-offs are in. Only an item on which the reviewers' verdicts split and
-  which no reviewer can settle — what may be shared, a value, a policy — goes
-  to the entry sheet's decider, or for a value to whoever the profile names
-  for value judgments; the other items keep being fixed meanwhile, and the
-  recorded choice settles that item. Still caught by: the floor, which is
+  sign-offs are in. Only an item no reviewer can settle goes to the entry
+  sheet's decider, or for a value to whoever the profile names for value
+  judgments: one on which the reviewers' verdicts split, or one both
+  reviewers mark as needing the decider's judgment, such as what may be
+  shared, a value, or a policy. The other items keep being fixed meanwhile,
+  and the recorded choice settles that item. Still caught by: the floor, which is
   never deferrable in any shape, the recorded issue, the frozen ledger that
   keeps later rounds to its items, and the decider's recorded choice.
 - **W5 Bounded wait, then reassign.** Silence past the profile's soft stall

@@ -188,8 +188,8 @@
     {
       "path": "references/cards/helix-speedrun-rta-harness.md",
       "title": "Helix Speedrun (RTA) Harness: elapsed time is usage",
-      "bytes": 10087,
-      "est_tokens": 2522
+      "bytes": 10150,
+      "est_tokens": 2538
     },
     {
       "path": "references/cards/high-signal-research-synthesis.md",
@@ -659,9 +659,9 @@
     },
     {
       "path": "skills/fairy-tale/references/cards/helix-speedrun-rta-harness.md",
-      "bytes": 10087,
-      "lines": 150,
-      "est_tokens": 2522
+      "bytes": 10150,
+      "lines": 151,
+      "est_tokens": 2538
     },
     {
       "path": "skills/fairy-tale/references/cards/high-signal-research-synthesis.md",
@@ -977,9 +977,9 @@
     },
     {
       "path": "skills/fairy-tale/references/process/helix-run-split-record.md",
-      "bytes": 1961,
-      "lines": 41,
-      "est_tokens": 490
+      "bytes": 2100,
+      "lines": 42,
+      "est_tokens": 525
     },
     {
       "path": "skills/fairy-tale/references/process/implementation-contract-closure-record.md",

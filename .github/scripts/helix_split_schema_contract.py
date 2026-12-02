@@ -103,6 +103,35 @@ def main() -> int:
     expect_schema(third_round_cause_only, valid=True, label="schema admits a third round with a cause only")
     expect_validator(third_round_cause_only, valid=True, label="validator admits a third round with a cause only")
 
+    # W4: code keeps the round cap; a deliverable has none, so it records any
+    # number of rounds and carries neither round_cap nor a third-round cause.
+    deliverable_uncapped = copy.deepcopy(sample)
+    deliverable_uncapped["run"]["category"] = "deliverable"
+    deliverable_uncapped["pace"]["target_minutes"] = 45
+    del deliverable_uncapped["round_cap"]
+    deliverable_uncapped["clock"]["findings_returned"].append(
+        {"round": 3, "at": "2026-01-01T09:52:00Z", "finding_count": 0}
+    )
+    deliverable_uncapped["rounds"] = 3
+    deliverable_uncapped["time_sinks"][0]["minutes"] = 13
+    expect_schema(deliverable_uncapped, valid=True, label="schema admits a deliverable third round without a cap")
+    expect_validator(deliverable_uncapped, valid=True, label="validator admits a deliverable third round without a cap")
+
+    deliverable_capped = copy.deepcopy(deliverable_uncapped)
+    deliverable_capped["round_cap"] = 2
+    expect_schema(deliverable_capped, valid=False, label="schema rejects a round cap on a deliverable")
+    expect_validator(deliverable_capped, valid=False, label="validator rejects a round cap on a deliverable")
+
+    deliverable_cause = copy.deepcopy(deliverable_uncapped)
+    deliverable_cause["third_round_cause"] = "client asked for one more pass"
+    expect_schema(deliverable_cause, valid=False, label="schema rejects a third-round cause on a deliverable")
+    expect_validator(deliverable_cause, valid=False, label="validator rejects a third-round cause on a deliverable")
+
+    code_uncapped = copy.deepcopy(sample)
+    del code_uncapped["round_cap"]
+    expect_schema(code_uncapped, valid=False, label="schema requires a round cap for code")
+    expect_validator(code_uncapped, valid=False, label="validator requires a round cap for code")
+
     bad_kind = copy.deepcopy(sample)
     bad_kind["clock"]["findings_returned"][0]["kind"] = "vibes"
     expect_schema(bad_kind, valid=False, label="schema rejects an unlisted round kind")

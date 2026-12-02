@@ -44,7 +44,7 @@ in SKILL.md itself or as an extracted card reachable from the router.
 | skills/fairy-tale/references/cards/generalization-and-latent-structure-harness-hidden-rules-executable-models-and-tacit-intent.md | 3350 | 50 | 838 |
 | skills/fairy-tale/references/cards/github-is-the-exchange-surface.md | 2151 | 32 | 538 |
 | skills/fairy-tale/references/cards/helix-loop-communication-harness.md | 10235 | 156 | 2559 |
-| skills/fairy-tale/references/cards/helix-speedrun-rta-harness.md | 10087 | 150 | 2522 |
+| skills/fairy-tale/references/cards/helix-speedrun-rta-harness.md | 10150 | 151 | 2538 |
 | skills/fairy-tale/references/cards/high-signal-research-synthesis.md | 238 | 7 | 60 |
 | skills/fairy-tale/references/cards/implementation-validation-gate.md | 4774 | 71 | 1194 |
 | skills/fairy-tale/references/cards/knowledge-crystallization-harness.md | 415 | 10 | 104 |
@@ -97,7 +97,7 @@ in SKILL.md itself or as an extracted card reachable from the router.
 | skills/fairy-tale/references/process/generalization-audit-record.md | 560 | 21 | 140 |
 | skills/fairy-tale/references/process/glass-slipper-gate.md | 244 | 18 | 61 |
 | skills/fairy-tale/references/process/helix-blocker-triage-record.md | 3559 | 74 | 890 |
-| skills/fairy-tale/references/process/helix-run-split-record.md | 1961 | 41 | 490 |
+| skills/fairy-tale/references/process/helix-run-split-record.md | 2100 | 42 | 525 |
 | skills/fairy-tale/references/process/implementation-contract-closure-record.md | 4915 | 88 | 1229 |
 | skills/fairy-tale/references/process/implicit-contract-discovery-family-router.md | 1652 | 39 | 413 |
 | skills/fairy-tale/references/process/job-automation-delegation-record.md | 1260 | 37 | 315 |
