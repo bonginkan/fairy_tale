@@ -43,8 +43,8 @@ in SKILL.md itself or as an extracted card reachable from the router.
 | skills/fairy-tale/references/cards/general-e2e-completion-harness.md | 2030 | 30 | 508 |
 | skills/fairy-tale/references/cards/generalization-and-latent-structure-harness-hidden-rules-executable-models-and-tacit-intent.md | 3350 | 50 | 838 |
 | skills/fairy-tale/references/cards/github-is-the-exchange-surface.md | 2151 | 32 | 538 |
-| skills/fairy-tale/references/cards/helix-loop-communication-harness.md | 10235 | 156 | 2559 |
-| skills/fairy-tale/references/cards/helix-speedrun-rta-harness.md | 10150 | 151 | 2538 |
+| skills/fairy-tale/references/cards/helix-loop-communication-harness.md | 10281 | 157 | 2570 |
+| skills/fairy-tale/references/cards/helix-speedrun-rta-harness.md | 10398 | 155 | 2600 |
 | skills/fairy-tale/references/cards/high-signal-research-synthesis.md | 238 | 7 | 60 |
 | skills/fairy-tale/references/cards/implementation-validation-gate.md | 4774 | 71 | 1194 |
 | skills/fairy-tale/references/cards/knowledge-crystallization-harness.md | 415 | 10 | 104 |

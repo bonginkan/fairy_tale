@@ -182,14 +182,14 @@
     {
       "path": "references/cards/helix-loop-communication-harness.md",
       "title": "Helix Loop Communication Harness",
-      "bytes": 10235,
-      "est_tokens": 2559
+      "bytes": 10281,
+      "est_tokens": 2570
     },
     {
       "path": "references/cards/helix-speedrun-rta-harness.md",
       "title": "Helix Speedrun (RTA) Harness: elapsed time is usage",
-      "bytes": 10150,
-      "est_tokens": 2538
+      "bytes": 10398,
+      "est_tokens": 2600
     },
     {
       "path": "references/cards/high-signal-research-synthesis.md",
@@ -653,15 +653,15 @@
     },
     {
       "path": "skills/fairy-tale/references/cards/helix-loop-communication-harness.md",
-      "bytes": 10235,
-      "lines": 156,
-      "est_tokens": 2559
+      "bytes": 10281,
+      "lines": 157,
+      "est_tokens": 2570
     },
     {
       "path": "skills/fairy-tale/references/cards/helix-speedrun-rta-harness.md",
-      "bytes": 10150,
-      "lines": 151,
-      "est_tokens": 2538
+      "bytes": 10398,
+      "lines": 155,
+      "est_tokens": 2600
     },
     {
       "path": "skills/fairy-tale/references/cards/high-signal-research-synthesis.md",

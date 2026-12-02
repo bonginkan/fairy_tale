@@ -72,10 +72,14 @@ failure. A warp outside this list is not a warp until the owner adds it.
   round-limited, and the notes.
 - **W3 Batch fix.** The implementer answers a round with one new head that
   addresses every finding, not one head per finding, and attaches the map
-  from ledger number to changed hunk or section. A document carries section
-  numbers and is fixed section by section, not rewritten whole; its version
-  mark advances once per round. Still caught by: the staleness rule — every
-  sign-off is re-collected on the new head, reading the ledger and the map.
+  from ledger number to changed hunk or section. An item routed to the
+  decider under W4 is marked pending in the map instead; the other fixes go
+  to re-review on the new head without waiting for it, and the final
+  sign-off follows the decider's recorded choice and the head that applies
+  it. A document carries section numbers and is fixed section by section,
+  not rewritten whole; its version mark advances once per round. Still
+  caught by: the staleness rule — every sign-off is re-collected on the new
+  head, reading the ledger and the map.
 - **W4 Round cap (code).** After the profile's round cap (default two review
   rounds per increment), a non-floor finding in code defaults to issue
   deferral instead of a further round; a third round needs a named cause in

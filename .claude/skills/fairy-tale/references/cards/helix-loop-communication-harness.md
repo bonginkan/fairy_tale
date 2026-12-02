@@ -45,7 +45,8 @@ source / run / receipt refs:
 - **A review request carries the round.** It names the entry sheet, the round
   number, and each reviewer's perspective; from round two it carries the
   frozen finding ledger and the map from ledger number to changed hunk or
-  section (Helix Speedrun card, review shape and W2–W4). A reviewer who
+  section, or to pending for an item with the decider (Helix Speedrun card,
+  review shape and W2–W4). A reviewer who
   receives a request whose entry sheet has a blank field, or a third-round
   code request without a named cause in the split record, answers
   with that gap instead of reviewing. A finding reply gives each blocker its
