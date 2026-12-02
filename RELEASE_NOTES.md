@@ -1,17 +1,14 @@
 # Release Notes
 
-## 0.2.45 — Review closes in two rounds
+## 0.2.45 — Review rounds get shorter
 
-- **The round cap was in the canon and went unused.** In one week of team
-  traffic the W4 cap was invoked zero times, while 20 of 77 dated deliverables
-  went through three or more versions in a day and 5 through five or more.
-  The rounds came from the shape, not from any one agent: review started
-  before facts and the decider's inputs were settled; every round read as a
-  first round because the Closure Check and Tier A ran in full each time and
-  documents were rewritten whole; two reviewers read with the same eyes; a
-  changed request was counted in the same version line; and a document had
-  no exit except one more round, because "defer to an issue and ship" does not
-  exist for a client-facing text.
+- **Rounds came from the shape, not from any one agent.** In one week of team
+  traffic 20 of 77 dated deliverables went through three or more versions in
+  a day and 5 through five or more. Review started before facts and the
+  decider's inputs were settled; every round read as a first round because
+  the Closure Check and Tier A ran in full each time and documents were
+  rewritten whole; two reviewers read with the same eyes; and a changed
+  request was counted in the same version line.
 - **The Helix Speedrun card now carries the review shape.** An entry sheet
   (question, reader, decider, settled facts with sources, exclusions,
   acceptance) comes before review, and a blank field holds the request. With
@@ -19,16 +16,19 @@
   on one side; reader, answer, presentation, and excess on the other — and
   both sign off on the same version. A changed request rewrites the sheet and
   starts a new run instead of adding a round.
-- **W2–W4 are rewritten around a frozen ledger.** Round one returns
+- **W2–W3 are rewritten around a frozen ledger.** Round one returns
   everything, the Closure Check and Tier A included, into one numbered ledger;
   a blocker names its source (an entry-sheet field, a numbered rule, or a
   mismatch with a cited source), and a finding without one is a note. Later
   rounds read only the ledger items, what the fix broke, and the floor. The
   fix carries a ledger-to-section map, documents are fixed section by section,
-  and the version mark advances once per round. Past the cap, code keeps issue
-  deferral, with the second reviewer's concurrence given in one line; a
-  document or client-facing message goes to the entry sheet's decider, who
-  chooses ship as is, ship with a note, or fix one named ledger item.
+  and the version mark advances once per round.
+- **Rounds are shortened, not capped.** Code keeps the W4 round cap and issue
+  deferral. A document, slide deck, sheet, or client-facing message has no
+  round cap: rounds continue, fixing ledger items, until the sign-offs are in.
+  Only an item on which the reviewers' verdicts split and which no reviewer
+  can settle — what may be shared, a value, a policy — goes to the entry
+  sheet's decider, while the other items keep being fixed.
 - **Unchanged.** Two sign-offs on the same version, no self sign-off, sign-offs
   re-collected on a changed head, and the safety floor stopping work in any
   round. The Loop Communication card adds what a review request carries

@@ -211,10 +211,10 @@ Route with the table below and read the linked card before applying a pattern; t
      Speedrun (RTA) Harness. Elapsed time is usage; start the clock at the
      directive, take only the owner-sanctioned warps, and record the splits
      and time sinks in the Helix run split record. The category fixes the
-     finish line; the route is free; a banned glitch voids the run. Review of
-     any deliverable closes in two rounds: an entry sheet before review, a
-     ledger frozen after round one, and the decider's choice instead of a
-     third round.
+     finish line; the route is free; a banned glitch voids the run. Review
+     rounds stay short: an entry sheet before review and a ledger frozen
+     after round one; code keeps the round cap, and other deliverables run
+     until their sign-offs are in.
    - For forming a multi-agent trio, or assigning roles inside a loop: use the
      `Usage-Aware Multi-Agent Load Balancer` card and its Usage Reading
      Reference. Settle composition before capacity — a three-party helix

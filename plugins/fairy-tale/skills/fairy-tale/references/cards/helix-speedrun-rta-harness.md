@@ -27,12 +27,13 @@ Use for every Helix increment and every agent-to-agent loop the owner has asked 
   `signoffs_complete`, `validation_read`, `finished`. A split that was not
   read is `not read`, never estimated.
 
-**The review shape: two rounds.** Review closes within two rounds for every
-reviewed deliverable — code, documents, slides, sheets, and client-facing
-messages alike. Rounds multiply when review starts before the facts are
-settled, when every round reads as a first round, and when a document has no
-exit except one more round; these rules remove those causes. The sign-off
-count, the ban on self sign-off, and the floor do not change.
+**The review shape: shorter rounds.** These rules apply to every reviewed
+deliverable — code, documents, slides, sheets, and client-facing messages
+alike. Rounds multiply when review starts before the facts are settled and
+when every round reads as a first round; these rules remove those causes.
+They shorten rounds rather than cap them: code keeps the W4 round cap, and
+other deliverables have no round cap. The sign-off count, the ban on self
+sign-off, and the floor do not change.
 
 - **Entry sheet before review.** Before building, the implementer writes one
   sheet: the question the deliverable answers, its reader, the decider,
@@ -75,22 +76,23 @@ failure. A warp outside this list is not a warp until the owner adds it.
   numbers and is fixed section by section, not rewritten whole; its version
   mark advances once per round. Still caught by: the staleness rule — every
   sign-off is re-collected on the new head, reading the ledger and the map.
-- **W4 Round cap.** After the profile's round cap (default two review rounds
-  per increment), no third review round opens by default. For code, a
-  non-floor finding defaults to issue deferral instead of a further round; a
-  third round needs a named cause in the split record. In a loop with two or
-  more reviewers the deferral goes through the Helix blocker triage record and
-  its independent concurrence, which the second reviewer gives in one line. In
+- **W4 Round cap (code).** After the profile's round cap (default two review
+  rounds per increment), a non-floor finding in code defaults to issue
+  deferral instead of a further round; a third round needs a named cause in
+  the split record. In a loop with two or more reviewers the deferral goes
+  through the Helix blocker triage record and its independent concurrence. In
   a two-party loop the validator's second-reviewer concurrence cannot arise;
   the reviewer files the issue, the owner-facing readback names it, and the
   owner's reply is the concurrence. A deliverable that cannot ship around a
-  deferred finding — a document or a client-facing message — has the
-  entry sheet's decider choose instead: ship as is, ship with a note, or fix
-  exactly one named ledger item. The choice disposes of the open non-floor
-  items; reviewers then sign off on that version without holding on them, and
-  a one-item fix is re-read for that item and the floor only. Still caught by:
-  the floor, which is never deferrable or disposable in any shape, the
-  recorded issue, and the decider's recorded choice.
+  deferred finding — a document, slide deck, sheet, or client-facing message —
+  has no round cap: rounds continue, fixing ledger items, until the required
+  sign-offs are in. Only an item on which the reviewers' verdicts split and
+  which no reviewer can settle — what may be shared, a value, a policy — goes
+  to the entry sheet's decider, or for a value to whoever the profile names
+  for value judgments; the other items keep being fixed meanwhile, and the
+  recorded choice settles that item. Still caught by: the floor, which is
+  never deferrable in any shape, the recorded issue, the frozen ledger that
+  keeps later rounds to its items, and the decider's recorded choice.
 - **W5 Bounded wait, then reassign.** Silence past the profile's soft stall
   gets one re-notification; past the hard stall the role moves to an idle
   eligible sibling, who reviews the same exact head. The owner's standing

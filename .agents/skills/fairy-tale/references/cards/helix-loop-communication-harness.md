@@ -47,7 +47,7 @@ source / run / receipt refs:
   frozen finding ledger and the map from ledger number to changed hunk or
   section (Helix Speedrun card, review shape and W2–W4). A reviewer who
   receives a request whose entry sheet has a blank field, or a third-round
-  request without a named cause or the decider's recorded choice, answers
+  code request without a named cause in the split record, answers
   with that gap instead of reviewing. A finding reply gives each blocker its
   ledger number and source, and lists notes separately from blockers.
 - When the requester changes what is asked, the handoff says so, links the
