@@ -27,6 +27,29 @@ Use for every Helix increment and every agent-to-agent loop the owner has asked 
   `signoffs_complete`, `validation_read`, `finished`. A split that was not
   read is `not read`, never estimated.
 
+**The review shape: shorter rounds.** These rules apply to every reviewed
+deliverable — code, documents, slides, sheets, and client-facing messages
+alike. Rounds multiply when review starts before the facts are settled and
+when every round reads as a first round; these rules remove those causes.
+They shorten rounds rather than cap them: code keeps the W4 round cap, and
+other deliverables have no round cap. The sign-off count, the ban on self
+sign-off, and the floor do not change.
+
+- **Entry sheet before review.** Before building, the implementer writes one
+  sheet: the question the deliverable answers, its reader, the decider,
+  the settled facts and figures with their sources, what is left out, and the
+  acceptance criteria. While a field is blank, review is not requested; the
+  blanks go to their owner in one message. Code that touches persisted state
+  closes its Implementation contract closure record as this sheet.
+- **Split perspectives.** With two reviewers, one reads facts, sources,
+  figures, and rules; the other reads the reader, the answer to the question,
+  the presentation, and excess. Neither repeats the other's pass. Both sign
+  off on the same version. A single reviewer covers both.
+- **A changed request is a new run, not a round.** When the requester or
+  owner changes what is asked, the entry sheet is rewritten and the work
+  counts as a new run with its own rounds. It is not a review round, and it is
+  recorded as a miss of the entry sheet so the next sheet is better.
+
 **Sanctioned warps.** Each names the check it skips and what still catches the
 failure. A warp outside this list is not a warp until the owner adds it.
 
@@ -34,23 +57,47 @@ failure. A warp outside this list is not a warp until the owner adds it.
   the required sign-offs with no blocker open; the review reads the diff, its
   semantics, and the distribution surface. Still caught by: the single
   validation on the shipping head (Helix Loop Communication card).
-- **W2 One-round-complete review.** A reviewer returns the whole finding set
-  in one pass, having run the Closure Check on its own review before sending.
-  A later round re-reads only the changed hunks and the previously flagged
-  items; it does not reopen the unchanged diff. Still caught by: the shipping
-  validation, and the floor findings that are never round-limited.
+- **W2 One-round-complete review, frozen ledger.** Round one is the only open
+  round. Each reviewer returns the whole finding set in one pass, with the
+  Closure Check and Tier A run here, once per deliverable. Every finding goes
+  into one numbered ledger for the increment. A blocker names its source: an
+  entry-sheet field, a numbered rule (repository rule, guard section, loop
+  profile), or a mismatch with a cited source. A finding without a source is
+  a note: recorded, read by the implementer before handover, and never a hold
+  on the sign-off. After round one the ledger is frozen. A later round reads
+  only whether each ledger item is fixed, what the fix broke in the changed
+  hunks or sections, and the floor; a new observation outside that becomes a
+  note for the next version. It does not reopen the unchanged diff. Still
+  caught by: the shipping validation, the floor findings that are never
+  round-limited, and the notes.
 - **W3 Batch fix.** The implementer answers a round with one new head that
-  addresses every finding, not one head per finding. Still caught by: the
-  staleness rule — every sign-off is re-collected on the new head.
-- **W4 Round cap.** After the profile's round cap (default two review rounds
-  per increment), a non-floor finding defaults to issue deferral instead of a
-  further round; a third round needs a named cause in the split record. In a
-  loop with two or more reviewers the deferral goes through the Helix blocker
-  triage record and its independent concurrence. In a two-party loop the
-  validator's second-reviewer concurrence cannot arise; the reviewer files the
-  issue, the owner-facing readback names it, and the owner's reply is the
-  concurrence. Still caught by: the floor, which is never deferrable in either
-  shape, and the recorded issue.
+  addresses every finding, not one head per finding, and attaches the map
+  from ledger number to changed hunk or section. An item routed to the
+  decider under W4 is marked pending in the map instead; the other fixes go
+  to re-review on the new head without waiting for it, and the final
+  sign-off follows the decider's recorded choice and the head that applies
+  it. A document carries section numbers and is fixed section by section,
+  not rewritten whole; its version mark advances once per round. Still
+  caught by: the staleness rule — every sign-off is re-collected on the new
+  head, reading the ledger and the map.
+- **W4 Round cap (code).** After the profile's round cap (default two review
+  rounds per increment), a non-floor finding in code defaults to issue
+  deferral instead of a further round; a third round needs a named cause in
+  the split record. In a loop with two or more reviewers the deferral goes
+  through the Helix blocker triage record and its independent concurrence. In
+  a two-party loop the validator's second-reviewer concurrence cannot arise;
+  the reviewer files the issue, the owner-facing readback names it, and the
+  owner's reply is the concurrence. A deliverable that cannot ship around a
+  deferred finding — a document, slide deck, sheet, or client-facing message —
+  has no round cap: rounds continue, fixing ledger items, until the required
+  sign-offs are in. Only an item no reviewer can settle goes to the entry
+  sheet's decider, or for a value to whoever the profile names for value
+  judgments: one on which the reviewers' verdicts split, or one both
+  reviewers mark as needing the decider's judgment, such as what may be
+  shared, a value, or a policy. The other items keep being fixed meanwhile,
+  and the recorded choice settles that item. Still caught by: the floor, which is
+  never deferrable in any shape, the recorded issue, the frozen ledger that
+  keeps later rounds to its items, and the decider's recorded choice.
 - **W5 Bounded wait, then reassign.** Silence past the profile's soft stall
   gets one re-notification; past the hard stall the role moves to an idle
   eligible sibling, who reviews the same exact head. The owner's standing
@@ -81,7 +128,9 @@ failure. A warp outside this list is not a warp until the owner adds it.
 - Skipping the one validation on the shipping head.
 - Any safety-floor item: secrets or credentials, data loss, production
   deploy or rollout, authority, permission, access or guard files.
-- Silencing the Closure Check or a Tier A entailed companion to save a round.
+- Silencing the Closure Check or a Tier A entailed companion in round one to
+  save a round. Running them once, in round one, is the rule; skipping them
+  there is the glitch.
 - Shrinking the scope to hit the target. Filing a non-floor finding as an
   issue under W4 is tracking, not shrinking; dropping an acceptance item is.
 
@@ -102,4 +151,5 @@ failure. A warp outside this list is not a warp until the owner adds it.
   turn-level contract and the validate-once rule, the blocker triage record
   owns deferral semantics, the Implementation contract closure record owns
   pre-closure, and the Owner-Priority card owns deadlines that carry authority.
-  This card owns only the value, the warp list, and the clock.
+  This card owns only the value, the review shape, the warp list, and the
+  clock.

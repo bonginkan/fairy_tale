@@ -1,7 +1,7 @@
 # SKILL.md section inventory (parity checklist)
 
 - Source: `skills/fairy-tale/SKILL.md`
-- Measured: 22460 bytes / 293 lines / ~5615 est tokens
+- Measured: 22650 bytes / 296 lines / ~5662 est tokens
 - Estimation basis: est tokens = UTF-8 bytes / 4.0 (reporting only); head window enforced at 3.5 bytes/token (densest plausible tokenization); line budget uses exact lines
 - Head window: first 5000 est tokens (= 17500 bytes)
 
@@ -13,8 +13,8 @@ in SKILL.md itself or as an extracted card reachable from the router.
 | 1 | h2 | Non-negotiables | 11 | 891 | 145 | yes |
 | 2 | h2 | Residency Guard | 23 | 1470 | 86 | yes |
 | 3 | h2 | Mode patterns | 31 | 1812 | 1836 | yes |
-| 4 | h2 | Default workflow | 79 | 9156 | 2930 | yes |
-| 5 | h2 | Supporting references | 267 | 20875 | 396 | no |
+| 4 | h2 | Default workflow | 79 | 9156 | 2977 | yes |
+| 5 | h2 | Supporting references | 270 | 21065 | 396 | no |
 
 ## References inventory
 
@@ -26,7 +26,7 @@ in SKILL.md itself or as an extracted card reachable from the router.
 | skills/fairy-tale/references/cards/benchmark-delta-harness.md | 1599 | 26 | 400 |
 | skills/fairy-tale/references/cards/best-practice-gate.md | 402 | 9 | 100 |
 | skills/fairy-tale/references/cards/bio-health-safety-harness.md | 428 | 10 | 107 |
-| skills/fairy-tale/references/cards/closure-negative-space-and-excess-discovery-harness.md | 4736 | 71 | 1184 |
+| skills/fairy-tale/references/cards/closure-negative-space-and-excess-discovery-harness.md | 5188 | 77 | 1297 |
 | skills/fairy-tale/references/cards/creator-proxy-elaboration-harness-wwcd.md | 2626 | 38 | 656 |
 | skills/fairy-tale/references/cards/cyber-frontier-defense-harness.md | 1222 | 21 | 306 |
 | skills/fairy-tale/references/cards/domain-router.md | 944 | 17 | 236 |
@@ -43,8 +43,8 @@ in SKILL.md itself or as an extracted card reachable from the router.
 | skills/fairy-tale/references/cards/general-e2e-completion-harness.md | 2030 | 30 | 508 |
 | skills/fairy-tale/references/cards/generalization-and-latent-structure-harness-hidden-rules-executable-models-and-tacit-intent.md | 3350 | 50 | 838 |
 | skills/fairy-tale/references/cards/github-is-the-exchange-surface.md | 2151 | 32 | 538 |
-| skills/fairy-tale/references/cards/helix-loop-communication-harness.md | 9360 | 144 | 2340 |
-| skills/fairy-tale/references/cards/helix-speedrun-rta-harness.md | 7000 | 105 | 1750 |
+| skills/fairy-tale/references/cards/helix-loop-communication-harness.md | 10281 | 157 | 2570 |
+| skills/fairy-tale/references/cards/helix-speedrun-rta-harness.md | 10398 | 155 | 2600 |
 | skills/fairy-tale/references/cards/high-signal-research-synthesis.md | 238 | 7 | 60 |
 | skills/fairy-tale/references/cards/implementation-validation-gate.md | 4774 | 71 | 1194 |
 | skills/fairy-tale/references/cards/knowledge-crystallization-harness.md | 415 | 10 | 104 |
@@ -97,7 +97,7 @@ in SKILL.md itself or as an extracted card reachable from the router.
 | skills/fairy-tale/references/process/generalization-audit-record.md | 560 | 21 | 140 |
 | skills/fairy-tale/references/process/glass-slipper-gate.md | 244 | 18 | 61 |
 | skills/fairy-tale/references/process/helix-blocker-triage-record.md | 3559 | 74 | 890 |
-| skills/fairy-tale/references/process/helix-run-split-record.md | 1961 | 41 | 490 |
+| skills/fairy-tale/references/process/helix-run-split-record.md | 2191 | 43 | 548 |
 | skills/fairy-tale/references/process/implementation-contract-closure-record.md | 4915 | 88 | 1229 |
 | skills/fairy-tale/references/process/implicit-contract-discovery-family-router.md | 1652 | 39 | 413 |
 | skills/fairy-tale/references/process/job-automation-delegation-record.md | 1260 | 37 | 315 |

@@ -4,8 +4,9 @@
 The record is the clock of one Helix increment, from the directive to the merge
 or handover. This validator is authoritative for the semantics the card states:
 splits cannot run backwards, only the sanctioned warps validate, a banned
-glitch voids the run, a round count past the cap needs a disposition, and an
-over-pace run needs its excess attributed. It grants no authority of any kind.
+glitch voids the run, a code round count past the cap needs a named cause, a
+deliverable records its rounds without a cap, and an over-pace run needs its
+excess attributed. It grants no authority of any kind.
 """
 
 from __future__ import annotations
@@ -20,13 +21,19 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"
+# 1.0 records predate the uncapped deliverable: every run carried round_cap and
+# a round past it needed a named cause. They are still read by that rule.
+LEGACY_SCHEMA_VERSIONS = ("1.0",)
 DEFAULT_SAMPLE = ROOT / "examples" / "helix-run-split.json"
 
 TOP_REQUIRED = {
-    "schema_version", "run", "clock", "pace", "warps_used", "rounds", "round_cap", "time_sinks", "void",
+    "schema_version", "run", "clock", "pace", "warps_used", "rounds", "time_sinks", "void",
 }
-TOP_OPTIONAL = {"round_cap_disposition", "third_round_cause", "role_transfers"}
+TOP_OPTIONAL = {"round_cap", "round_cap_disposition", "third_round_cause", "role_transfers"}
+# Categories without a round cap: rounds continue on the frozen ledger until
+# the sign-offs are in (Helix Speedrun card, W4). Code categories keep the cap.
+UNCAPPED_CATEGORIES = ("deliverable",)
 RUN_REQUIRED = {
     "run_id", "repo", "effort_ref", "category", "size_class", "loop_profile", "implementer", "reviewers",
 }
@@ -105,8 +112,9 @@ def validate_record(record: Any) -> tuple[list[Finding], dict[str, Any]]:
         f(Finding("unknown_key", "$", f"unknown key {extra}"))
     if findings:
         return findings, verdict
-    if record["schema_version"] != SCHEMA_VERSION:
-        f(Finding("schema_version", "$.schema_version", f"expected {SCHEMA_VERSION}"))
+    version = record["schema_version"]
+    if version != SCHEMA_VERSION and version not in LEGACY_SCHEMA_VERSIONS:
+        f(Finding("schema_version", "$.schema_version", f"expected {SCHEMA_VERSION} (or legacy {LEGACY_SCHEMA_VERSIONS})"))
 
     # run
     run = record["run"]
@@ -205,14 +213,26 @@ def validate_record(record: Any) -> tuple[list[Finding], dict[str, Any]]:
 
     # rounds and cap
     rounds = record["rounds"]
-    cap = record["round_cap"]
     if not is_int(rounds) or rounds < 0:
         f(Finding("shape", "$.rounds", "must be a non-negative integer"))
         rounds = len(rounds_seen)
     elif rounds != len(rounds_seen):
         f(Finding("round_count", "$.rounds", f"rounds={rounds} but findings_returned records {len(rounds_seen)}"))
-    if not is_int(cap) or cap < 1:
+    uncapped = (
+        version == SCHEMA_VERSION and isinstance(category, str) and category in UNCAPPED_CATEGORIES
+    )
+    cap = record.get("round_cap")
+    if uncapped:
+        # A deliverable has no round cap, so there is no cap to pass and no
+        # cause to name; it records any number of rounds.
+        for key in ("round_cap", "third_round_cause"):
+            if key in record:
+                f(Finding("round_cap", f"$.{key}", f"{category} has no round cap; record rounds without {key}"))
+    elif "round_cap" not in record:
+        f(Finding("missing_key", "$", "missing round_cap (code keeps the W4 round cap)"))
+    if not uncapped and "round_cap" in record and (not is_int(cap) or cap < 1):
         f(Finding("shape", "$.round_cap", "must be a positive integer"))
+    if not is_int(cap) or cap < 1:
         cap = 2
     # W4: a deferral recorded AT the cap is the warp working (the run ends in
     # two rounds with the non-floor findings filed). A run that went PAST the
@@ -233,7 +253,9 @@ def validate_record(record: Any) -> tuple[list[Finding], dict[str, Any]]:
         f(Finding("round_cap", "$.round_cap_disposition", "disposition is a non-empty list of issue URLs or tie-break refs"))
     if has_cause and (not isinstance(cause, str) or not cause.strip()):
         f(Finding("round_cap", "$.third_round_cause", "a named cause is non-empty text"))
-    if rounds > cap:
+    if uncapped:
+        pass
+    elif rounds > cap:
         if not has_cause:
             f(Finding("round_cap", "$.third_round_cause", "rounds past the cap need a named cause"))
     elif has_cause:
@@ -400,6 +422,17 @@ def selftest() -> int:
         r["third_round_cause"] = "shipping validation failed on the fix head; fixed in one head, nothing deferred"
     expect_pass("third round with a cause and nothing deferred", _mutate(base, third_round_nothing_deferred), "on_pace")
 
+    def deliverable_round_four(r: dict[str, Any]) -> None:
+        r["run"]["category"] = "deliverable"
+        r["pace"]["target_minutes"] = 45
+        del r["round_cap"]
+        r["clock"]["findings_returned"][1].update({"at": "2026-01-01T09:48:00Z", "finding_count": 1})
+        r["clock"]["findings_returned"].append({"round": 3, "at": "2026-01-01T09:50:00Z", "finding_count": 1})
+        r["clock"]["findings_returned"].append({"round": 4, "at": "2026-01-01T09:52:00Z", "finding_count": 0})
+        r["rounds"] = 4
+        r["time_sinks"][0]["minutes"] = 13
+    expect_pass("deliverable runs past two rounds without a cap or cause", _mutate(base, deliverable_round_four), "over_pace")
+
     def w5_with_transfer(r: dict[str, Any]) -> None:
         r["warps_used"].append("W5")
         r["role_transfers"] = [
@@ -451,6 +484,41 @@ def selftest() -> int:
         r["rounds"] = 3
         r["round_cap_disposition"] = ["https://github.com/example-org/example-repo/issues/9"]
     expect_code("third round without a cause", _mutate(base, third_round_no_cause), "round_cap")
+
+    def legacy_deliverable_capped(r: dict[str, Any]) -> None:
+        r["schema_version"] = "1.0"
+        r["run"]["category"] = "deliverable"
+        r["pace"]["target_minutes"] = 45
+        r["time_sinks"][0]["minutes"] = 13
+    expect_pass("1.0 deliverable with a round cap still reads", _mutate(base, legacy_deliverable_capped), "over_pace")
+
+    def legacy_deliverable_third_round(r: dict[str, Any]) -> None:
+        legacy_deliverable_capped(r)
+        r["clock"]["findings_returned"].append({"round": 3, "at": "2026-01-01T09:52:00Z", "finding_count": 0})
+        r["rounds"] = 3
+    expect_code("1.0 deliverable past the cap still needs a cause", _mutate(base, legacy_deliverable_third_round), "round_cap")
+
+    def unknown_version(r: dict[str, Any]) -> None:
+        r["schema_version"] = "0.9"
+    expect_code("unknown schema version", _mutate(base, unknown_version), "schema_version")
+
+    def code_without_cap(r: dict[str, Any]) -> None:
+        del r["round_cap"]
+    expect_code("code run without a round cap", _mutate(base, code_without_cap), "missing_key")
+
+    def deliverable_with_cap(r: dict[str, Any]) -> None:
+        r["run"]["category"] = "deliverable"
+        r["pace"]["target_minutes"] = 45
+    expect_code("deliverable recording a round cap", _mutate(base, deliverable_with_cap), "round_cap")
+
+    def deliverable_with_cause(r: dict[str, Any]) -> None:
+        r["run"]["category"] = "deliverable"
+        r["pace"]["target_minutes"] = 45
+        del r["round_cap"]
+        r["clock"]["findings_returned"].append({"round": 3, "at": "2026-01-01T09:52:00Z", "finding_count": 0})
+        r["rounds"] = 3
+        r["third_round_cause"] = "client asked for one more pass"
+    expect_code("deliverable naming a third-round cause", _mutate(base, deliverable_with_cause), "round_cap")
 
     def unknown_round_kind(r: dict[str, Any]) -> None:
         r["clock"]["findings_returned"][0]["kind"] = "vibes"
@@ -514,7 +582,7 @@ def selftest() -> int:
 
     for failure in failures:
         print(f"SELFTEST FAIL {failure}")
-    total = 30
+    total = 37
     print(f"helix split self-controls: {total - len(failures)}/{total} passed")
     return 1 if failures else 0
 
