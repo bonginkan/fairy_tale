@@ -1,5 +1,23 @@
 # Release Notes
 
+## 0.2.46 — Project management principles
+
+- **Projects needed a human hand too often.** The new card sets out how a
+  project is held and seen so that people only decide and look.
+- **New card: Project Management Principles.** One decider (a human) and one
+  AI that holds the whole and does no production work. The plan is the list
+  of deliverables (the WBS), with a state flow from draft to client
+  acceptance, deferral as a state with a resume date, and constraints and
+  standing decisions on the same sheet. Every check request carries a
+  yardstick; due dates count back from the agreed handover date; a daily job
+  rebuilds the sheet from the real sources and defines four kinds of stopped
+  row; the outside forms follow PMBOK terms; and human interventions are
+  counted, so a kind of human check can be removed after four counted weeks
+  at zero and restored on the first miss.
+- The card's state rules, the internal-deadline count, the stopped-row
+  conditions and the removal and restoration of human checks were checked
+  formally (Lean) by both reviewers before adoption.
+
 ## 0.2.45 — Review rounds get shorter
 
 - **Rounds came from the shape, not from any one agent.** In one week of team

@@ -75,6 +75,7 @@ Route with the table below and read the linked card before applying a pattern; t
 | Fuzzy-First: build on the model, correct at the failures | Use when building or reviewing a product feature that calls an LLM: before adding a rule, classifier, or enumeration around it, and before splitting its conversation into stateless calls. | `references/cards/fuzzy-first-mechanism-only-at-the-exceptions.md` |
 | Edison Ship Gate: dev-deploy threshold | Use when an increment could reach a real non-production surface humans can exercise. | `references/cards/edison-ship-gate.md` |
 | Helix Speedrun (RTA) Harness: elapsed time is usage | Use for every Helix increment and every agent-to-agent loop the owner has asked to finish, from the directive to the merge or the handover. | `references/cards/helix-speedrun-rta-harness.md` |
+| Project Management Principles | Use when agents run a client project end to end: one decider and one AI holding the whole, a deliverable list rebuilt daily, stopped rows, and counting human interventions. | `references/cards/project-management-principles.md` |
 
 ## Default workflow
 

@@ -1,7 +1,7 @@
 # SKILL.md section inventory (parity checklist)
 
 - Source: `skills/fairy-tale/SKILL.md`
-- Measured: 22650 bytes / 296 lines / ~5662 est tokens
+- Measured: 22913 bytes / 297 lines / ~5728 est tokens
 - Estimation basis: est tokens = UTF-8 bytes / 4.0 (reporting only); head window enforced at 3.5 bytes/token (densest plausible tokenization); line budget uses exact lines
 - Head window: first 5000 est tokens (= 17500 bytes)
 
@@ -12,9 +12,9 @@ in SKILL.md itself or as an extracted card reachable from the router.
 |---|-------|---------|------|-------------|------------|----------------|
 | 1 | h2 | Non-negotiables | 11 | 891 | 145 | yes |
 | 2 | h2 | Residency Guard | 23 | 1470 | 86 | yes |
-| 3 | h2 | Mode patterns | 31 | 1812 | 1836 | yes |
-| 4 | h2 | Default workflow | 79 | 9156 | 2977 | yes |
-| 5 | h2 | Supporting references | 270 | 21065 | 396 | no |
+| 3 | h2 | Mode patterns | 31 | 1812 | 1902 | yes |
+| 4 | h2 | Default workflow | 80 | 9419 | 2977 | yes |
+| 5 | h2 | Supporting references | 271 | 21328 | 396 | no |
 
 ## References inventory
 
@@ -56,6 +56,7 @@ in SKILL.md itself or as an extracted card reachable from the router.
 | skills/fairy-tale/references/cards/mythos-defensive-harness.md | 349 | 9 | 87 |
 | skills/fairy-tale/references/cards/narrative-empathy-harness-prose-conversation-and-ui-feel.md | 772 | 14 | 193 |
 | skills/fairy-tale/references/cards/owner-priority-and-time-awareness.md | 4499 | 63 | 1125 |
+| skills/fairy-tale/references/cards/project-management-principles.md | 7792 | 122 | 1948 |
 | skills/fairy-tale/references/cards/refactoring-similarity-harness.md | 2265 | 34 | 566 |
 | skills/fairy-tale/references/cards/spatial-forge-harness-3d-cad-and-simulation-work.md | 932 | 16 | 233 |
 | skills/fairy-tale/references/cards/steady-behavior-harness.md | 761 | 14 | 190 |
