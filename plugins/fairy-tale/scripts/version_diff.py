@@ -314,8 +314,9 @@ def main():
         if not sep or not sec.strip() or not text.strip():
             print("--must-in / --must-not-in は「節::文言」の形で：%s" % spec)
             return 2
-        # Whole-token match, so "§3" does not select "§30".
-        sec_re = re.compile(r"(?<![0-9A-Za-z])%s(?![0-9A-Za-z])" % re.escape(norm(sec)))
+        # The name must open the heading (after any '#' marks) as a whole token, so "§3" selects
+        # "# §3 Hours" but neither "# §30 Appendix" nor "# Appendix (see §3)".
+        sec_re = re.compile(r"^[#\s]*%s(?![0-9A-Za-z])" % re.escape(norm(sec)))
         lines = [t for s, t in new if sec_re.search(s)]
         if not lines:
             fails.append("節「%s」が無い" % sec)

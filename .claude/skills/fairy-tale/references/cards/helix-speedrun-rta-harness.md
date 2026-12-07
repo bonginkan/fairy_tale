@@ -70,8 +70,9 @@ sign-off, and the floor do not change.
   after-hours transfer sentence", "the old Owner paragraph is absent").
   `--must` / `--must-not` search the whole text; a check tied to a section
   uses `--must-in "§3::sentence"` / `--must-not-in`, which look only under
-  headings that contain that name as a whole token (§3 does not select
-  §30). Before handing over, the implementer runs
+  headings that start with that name as a whole token (§3 selects "§3
+  Hours", not "§30" or "Appendix (see §3)"). Before handing over, the
+  implementer runs
   these checks, and a version with a failing check is not handed over. The
   reviewer writes the test, so the implementer's judgement does not enter it.
 

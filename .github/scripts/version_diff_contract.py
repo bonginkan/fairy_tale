@@ -75,6 +75,12 @@ def main() -> int:
                run(so, str(near), "--must-in", "§3::after-hours transfer").returncode, 1)
         expect("§3 does not select §30 (must-not-in)",
                run(so, str(near), "--must-not-in", "§3::after-hours transfer").returncode, 0)
+        ref = Path(tmp, "ref.md")
+        ref.write_text("# §3 Hours\nopen nine to five\n# Appendix (see §3)\nafter-hours transfer\n", encoding="utf-8")
+        expect("§3 does not select a heading that only mentions §3 (must-in)",
+               run(so, str(ref), "--must-in", "§3::after-hours transfer").returncode, 1)
+        expect("§3 does not select a heading that only mentions §3 (must-not-in)",
+               run(so, str(ref), "--must-not-in", "§3::after-hours transfer").returncode, 0)
 
         # A requested visual comparison that cannot run must not pass.
         expect("visual on an unsupported format", run(o, n, "--visual").returncode, 2)
