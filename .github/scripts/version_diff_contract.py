@@ -69,6 +69,12 @@ def main() -> int:
         expect("must-not-in fails when the phrase stays in the section",
                run(so, sn, "--must-not-in", "Appendix::after-hours").returncode, 1)
         expect("malformed must-in", run(so, sn, "--must-in", "no separator").returncode, 2)
+        near = Path(tmp, "near.md")
+        near.write_text("# §3 Hours\nopen nine to five\n# §30 Appendix\nafter-hours transfer\n", encoding="utf-8")
+        expect("§3 does not select §30 (must-in)",
+               run(so, str(near), "--must-in", "§3::after-hours transfer").returncode, 1)
+        expect("§3 does not select §30 (must-not-in)",
+               run(so, str(near), "--must-not-in", "§3::after-hours transfer").returncode, 0)
 
         # A requested visual comparison that cannot run must not pass.
         expect("visual on an unsupported format", run(o, n, "--visual").returncode, 2)
