@@ -71,6 +71,7 @@ PACKAGE_REFERENCE_FILES = [
     ROOT / "scripts" / "fairy_fusion_review.py",
     ROOT / "scripts" / "helix_blocker_triage.py",
     ROOT / "scripts" / "helix_split_check.py",
+    ROOT / "scripts" / "version_diff.py",
     ROOT / "scripts" / "implementation_contract_closure.py",
     ROOT / "scripts" / "workflow_scoreboard.py",
 ]

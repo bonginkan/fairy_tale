@@ -49,6 +49,24 @@ sign-off, and the floor do not change.
   owner changes what is asked, the entry sheet is rewritten and the work
   counts as a new run with its own rounds. It is not a review round, and it is
   recorded as a miss of the entry sheet so the next sheet is better.
+- **Fixes are shown as a machine diff; changes outside the declared
+  sections are caught by machine.** A fix replaces only the affected lines
+  and does not rewrite the whole deliverable. The implementer passes the
+  sections it changed, per ledger number, to `scripts/version_diff.py
+  --declared`, and attaches the full diff written with `--out`. The reviewer
+  treats a pasted diff as a reference only and regenerates it: the old
+  version is pinned with `--old-sha` to the SHA-256 of the signed-off
+  version, and a mismatch stops the review. Each change the tool lists as
+  outside the declaration is checked one by one; a version with an
+  unexplained change outside the declaration does not pass. Word,
+  PowerPoint, Excel and PDF files are also compared page by page with
+  `--visual`.
+- **Each blocker carries a one-line pass test.** The reviewer attaches to
+  every blocker a check a machine can run (for example "§3 contains the
+  after-hours transfer sentence", "the old Owner paragraph is absent").
+  Before handing over, the implementer runs these checks with `--must` /
+  `--must-not`, and a version with a failing check is not handed over. The
+  reviewer writes the test, so the implementer's judgement does not enter it.
 
 **Sanctioned warps.** Each names the check it skips and what still catches the
 failure. A warp outside this list is not a warp until the owner adds it.
