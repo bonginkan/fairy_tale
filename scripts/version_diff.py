@@ -250,9 +250,10 @@ def lines_text(path):
                 fence = None
             out.append((sec, l))
             continue
-        m = FENCE.match(l[CONTAINER.match(l).end():])
-        if m:
-            fence, depth = m.group(1), QUOTES.match(l).group().count(">")
+        c = CONTAINER.match(l)
+        m = FENCE.match(l[c.end():])
+        if m:  # the quote depth counts every '>' in front of the opener, also after a list marker ("- > ```")
+            fence, depth = m.group(1), c.group().count(">")
         elif HEADING.match(l):
             sec = l
         out.append((sec, l))

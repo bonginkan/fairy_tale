@@ -167,6 +167,13 @@ def declared_attribution(tmp: str) -> None:
         expect(f"edit after '# B' in a {name} fence, B declared", run(o, n, "--declared", "B").returncode, 3)
         expect(f"edit after '# B' in a {name} fence, A declared", run(o, n, "--declared", "A").returncode, 0)
         expect(f"--must-in cannot be met inside a {name} fence", run(o, n, "--must-in", "B::rule").returncode, 1)
+    # A fence opened in a quote inside a list item closes at its "> ```" line; the heading after it is real.
+    for name, block in (("list-quote", "- > ```\n  > # X\n  > code\n  > ```\n"),
+                        ("ordered-quote", "1. > ```\n   > # X\n   > code\n   > ```\n")):
+        o, n = pair(tmp, "fence-" + name, "# A\n" + block + "# B\nbody\n", "# A\n" + block + "# B\nbody rule\n")
+        expect(f"edit under the heading after a {name} fence, B declared", run(o, n, "--declared", "B").returncode, 0)
+        expect(f"edit under the heading after a {name} fence, A declared", run(o, n, "--declared", "A").returncode, 3)
+        expect(f"--must-in finds the text after a {name} fence", run(o, n, "--must-in", "B::rule").returncode, 0)
 
 
 def full_report(tmp: str) -> None:
