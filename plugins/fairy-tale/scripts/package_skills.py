@@ -71,6 +71,7 @@ PACKAGE_REFERENCE_FILES = [
     ROOT / "scripts" / "fairy_fusion_review.py",
     ROOT / "scripts" / "helix_blocker_triage.py",
     ROOT / "scripts" / "helix_split_check.py",
+    ROOT / "scripts" / "version_diff.py",
     ROOT / "scripts" / "implementation_contract_closure.py",
     ROOT / "scripts" / "workflow_scoreboard.py",
 ]
@@ -121,6 +122,7 @@ REQUIRED_CONSUMER_ASSETS = (
     "scripts/helix_split_check.py",
     "schemas/helix-run-split.schema.json",
     "examples/helix-run-split.json",
+    "scripts/version_diff.py",
 )
 
 #: Commands the process cards tell a package consumer to run, executed from
@@ -131,6 +133,17 @@ PACKAGED_CONSUMER_COMMANDS = (
         "helix run split record",
         ("scripts/helix_split_check.py", "validate", "--record", "examples/helix-run-split.json"),
         "VERDICT ",
+    ),
+    (
+        "review diff of two versions",
+        (
+            "scripts/version_diff.py",
+            "skills/fairy-tale/references/cards/helix-speedrun-rta-harness.md",
+            "skills/fairy-tale/references/cards/helix-speedrun-rta-harness.md",
+            "--must",
+            "scripts/version_diff.py",
+        ),
+        "全部通った",
     ),
 )
 

@@ -1,0 +1,392 @@
+#!/usr/bin/env python3
+"""Exercise scripts/version_diff.py exit codes.
+
+The markdown, --out and packaging cases need the standard library only. The
+Office / PDF cases need python-docx, python-pptx, openpyxl, Pillow, soffice and
+poppler (pdftotext, pdfimages, pdftoppm); without them they are skipped, unless
+VERSION_DIFF_REQUIRE_RENDERERS=1 (set in CI), which turns a skip into a failure.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(
+    os.environ.get(
+        "VERSION_DIFF_CONTRACT_ROOT",
+        Path(__file__).resolve().parents[2],
+    )
+).resolve()
+TOOL = ROOT / "scripts" / "version_diff.py"
+OFFICE_MODULES = ("docx", "pptx", "openpyxl", "PIL")
+RENDER_TOOLS = ("pdftotext", "pdfimages", "pdftoppm")
+
+OLD = "# A\nalpha one\n# B\nbeta one\n"
+NEW = "# A\nalpha two\n# B\nbeta two\n"
+
+
+def run(*args: str, env: dict | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, str(TOOL), *args], capture_output=True, text=True, env=env
+    )
+
+
+def pair(tmp: str, name: str, old_text: str, new_text: str, ext: str = ".md") -> tuple[str, str]:
+    old, new = Path(tmp, f"{name}_old{ext}"), Path(tmp, f"{name}_new{ext}")
+    old.write_text(old_text, encoding="utf-8")
+    new.write_text(new_text, encoding="utf-8")
+    return str(old), str(new)
+
+
+def expect(label: str, got: int, want: int) -> None:
+    if got != want:
+        raise SystemExit(f"version_diff contract: {label}: exit {got}, want {want}")
+
+
+def main() -> int:
+    with tempfile.TemporaryDirectory() as tmp:
+        old, new = Path(tmp, "old.md"), Path(tmp, "new.md")
+        old.write_text(OLD, encoding="utf-8")
+        new.write_text(NEW, encoding="utf-8")
+        old_sha = hashlib.sha256(OLD.encode("utf-8")).hexdigest()
+        o, n = str(old), str(new)
+
+        expect("identical pair", run(o, o).returncode, 0)
+        expect("passing checks", run(o, n, "--must", "beta two", "--must-not", "beta one").returncode, 0)
+        expect("must fails", run(o, n, "--must", "gamma").returncode, 1)
+        expect("must-not fails", run(o, n, "--must-not", "alpha two").returncode, 1)
+        expect("old-sha match", run(o, n, "--old-sha", old_sha[:12]).returncode, 0)
+        mismatch = run(o, n, "--old-sha", "0" * 12)
+        expect("old-sha mismatch", mismatch.returncode, 2)
+        expect("declared covers all changes", run(o, n, "--declared", "# A", "--declared", "# B").returncode, 0)
+        outside = run(o, n, "--declared", "# A")
+        expect("change outside declared sections", outside.returncode, 3)
+        if "beta" not in outside.stdout:
+            raise SystemExit("version_diff contract: outside change not listed")
+        expect("failed check outranks outside change", run(o, n, "--declared", "# A", "--must", "gamma").returncode, 1)
+        expect("unreadable file", run(o, str(Path(tmp, "missing.md"))).returncode, 2)
+
+        # Section-bound checks: the phrase counts only under the named heading.
+        sec_old, sec_new = Path(tmp, "sec_old.md"), Path(tmp, "sec_new.md")
+        sec_old.write_text("# §3 Hours\nopen nine to five\n# Appendix\nnotes\n", encoding="utf-8")
+        sec_new.write_text("# §3 Hours\nopen nine to five\n# Appendix\nafter-hours transfer\n", encoding="utf-8")
+        so, sn = str(sec_old), str(sec_new)
+        expect("whole-text must sees the appendix", run(so, sn, "--must", "after-hours transfer").returncode, 0)
+        expect("must-in fails when the phrase is only in the appendix",
+               run(so, sn, "--must-in", "§3::after-hours transfer").returncode, 1)
+        expect("must-in passes in the named section", run(so, sn, "--must-in", "§3::nine to five").returncode, 0)
+        expect("must-in fails for a missing section", run(so, sn, "--must-in", "§9::nine").returncode, 1)
+        expect("must-not-in fails when the phrase stays in the section",
+               run(so, sn, "--must-not-in", "Appendix::after-hours").returncode, 1)
+        expect("malformed must-in", run(so, sn, "--must-in", "no separator").returncode, 2)
+        near = Path(tmp, "near.md")
+        near.write_text("# §3 Hours\nopen nine to five\n# §30 Appendix\nafter-hours transfer\n", encoding="utf-8")
+        expect("§3 does not select §30 (must-in)",
+               run(so, str(near), "--must-in", "§3::after-hours transfer").returncode, 1)
+        expect("§3 does not select §30 (must-not-in)",
+               run(so, str(near), "--must-not-in", "§3::after-hours transfer").returncode, 0)
+        ref = Path(tmp, "ref.md")
+        ref.write_text("# §3 Hours\nopen nine to five\n# Appendix (see §3)\nafter-hours transfer\n", encoding="utf-8")
+        expect("§3 does not select a heading that only mentions §3 (must-in)",
+               run(so, str(ref), "--must-in", "§3::after-hours transfer").returncode, 1)
+        expect("§3 does not select a heading that only mentions §3 (must-not-in)",
+               run(so, str(ref), "--must-not-in", "§3::after-hours transfer").returncode, 0)
+
+        # A requested visual comparison that cannot run must not pass.
+        expect("visual on an unsupported format", run(o, n, "--visual").returncode, 2)
+        bad_old, bad_new = Path(tmp, "bad_old.pdf"), Path(tmp, "bad_new.pdf")
+        bad_old.write_bytes(b"not a pdf")
+        bad_new.write_bytes(b"still not a pdf")
+        expect("visual on files that do not render", run(str(bad_old), str(bad_new), "--visual").returncode, 2)
+
+        declared_attribution(tmp)
+        full_report(tmp)
+        help_text()
+        office_and_pdf(tmp)
+    package_gate()
+    print("version_diff contract: ok")
+    return 0
+
+
+def declared_attribution(tmp: str) -> None:
+    """Ledger 1 (R8): a change is declared only when every section it touches, old and new side, is declared."""
+    o, n = pair(tmp, "rename", "# Declared\nkept\n# Undeclared\nbody\n", "# Declared\nkept\n# Declared\nbody\n")
+    expect("renaming an undeclared heading to a declared name", run(o, n, "--declared", "# Declared").returncode, 3)
+    expect("rename declared on both sides", run(o, n, "--declared", "# Declared", "--declared", "# Undeclared").returncode, 0)
+    o, n = pair(tmp, "inserted", "# Undeclared\nfoo\nbar\n", "# Undeclared\nfoo\n# Declared\nbar\n")
+    expect("a new declared heading takes lines from an undeclared section", run(o, n, "--declared", "# Declared").returncode, 3)
+    o, n = pair(tmp, "moved", "# A\nx\n# B\ny\nz\n", "# A\nx\nz\n# B\ny\n")
+    expect("a line moved out of an undeclared section", run(o, n, "--declared", "# A").returncode, 3)
+    expect("a move between two declared sections", run(o, n, "--declared", "# A", "--declared", "# B").returncode, 0)
+    o, n = pair(tmp, "prefix", "# A\nx\n# AB\ny\n", "# A\nx\n# AB\ny2\n")
+    expect("declaring # A does not cover # AB", run(o, n, "--declared", "# A").returncode, 3)
+    expect("declaring # AB covers # AB", run(o, n, "--declared", "# AB").returncode, 0)
+    for blank in ("", "   ", "#", " ## "):
+        expect(f"blank declaration {blank!r}", run(o, n, "--declared", blank).returncode, 2)
+    o, n = pair(tmp, "indent", "# A\n```\n    code line\n```\n# B\nb\n", "# A\n```\ncode line\n```\n# B\nb\n")
+    indent = run(o, n, "--declared", "# B")
+    expect("removing code-block indentation is a change", indent.returncode, 3)
+    if "変わった 1 行" not in indent.stdout:
+        raise SystemExit("version_diff contract: indentation change not listed as a changed line")
+    expect("indentation change in a declared section", run(o, n, "--declared", "# A").returncode, 0)
+    o, n = pair(tmp, "blankline", "# A\none\n\ntwo\n# B\nb\n", "# A\none\ntwo\n# B\nb\n")
+    expect("removing a blank line is a change", run(o, n, "--declared", "# B").returncode, 3)
+    o, n = pair(tmp, "retitle", "# §3 Hours\nopen\n# §4 Fees\nfree\n", "# §3 Opening hours\nopen\n# §4 Fees\nfree\n")
+    expect("retitling a declared heading", run(o, n, "--declared", "§3").returncode, 0)
+    # A '#' line inside a fenced code block is code, not a heading.
+    for fence in ("```", "~~~", "````"):
+        inner = "```\n" if fence == "````" else ""
+        o, n = pair(tmp, "fence" + str(len(fence)) + fence[0].replace("`", "b").replace("~", "t"),
+                    f"# A\n{fence}\n{inner}# B\nx\n{fence}\n# C\ny\n",
+                    f"# A\n{fence}\n{inner}# B\nx2 rule\n{fence}\n# C\ny\n")
+        expect(f"edit under a '#' line in a {fence} fence, fence name declared", run(o, n, "--declared", "# B").returncode, 3)
+        expect(f"edit under a '#' line in a {fence} fence, real section declared", run(o, n, "--declared", "# A").returncode, 0)
+        expect(f"--must-in cannot be met by a code example ({fence})", run(o, n, "--must-in", "B::rule").returncode, 1)
+        expect(f"--must-in finds the text in its real section ({fence})", run(o, n, "--must-in", "A::rule").returncode, 0)
+    # The same holds for a fence opened inside a list item or a quote.
+    cases = (
+        ("list", "- ```\n  # B\n  {x}\n  ```\n"),
+        ("list-indented", "- step\n  ```\n  # B\n  {x}\n  ```\n"),
+        ("ordered", "1. ```\n   # B\n   {x}\n   ```\n"),
+        ("quote", "> ```\n> # B\n> {x}\n> ```\n"),
+        # A list or quote marker in front of a fence inside a plain code block is code, not the closing fence.
+        ("code-with-list-fence", "```\n- ```\n# B\n{x}\n```\n"),
+        ("code-with-quote-fence", "```\n> ```\n# B\n{x}\n```\n"),
+        ("quote-with-bare-fence", "> ```\n> - ```\n> # B\n> {x}\n> ```\n"),
+    )
+    for name, block in cases:
+        o, n = pair(tmp, "fence-" + name, "# A\n" + block.format(x="x") + "# C\ny\n",
+                    "# A\n" + block.format(x="x2 rule") + "# C\ny\n")
+        expect(f"edit after '# B' in a {name} fence, B declared", run(o, n, "--declared", "B").returncode, 3)
+        expect(f"edit after '# B' in a {name} fence, A declared", run(o, n, "--declared", "A").returncode, 0)
+        expect(f"--must-in cannot be met inside a {name} fence", run(o, n, "--must-in", "B::rule").returncode, 1)
+    # A fence opened in a quote inside a list item closes at its "> ```" line; the heading after it is real.
+    for name, block in (("list-quote", "- > ```\n  > # X\n  > code\n  > ```\n"),
+                        ("ordered-quote", "1. > ```\n   > # X\n   > code\n   > ```\n")):
+        o, n = pair(tmp, "fence-" + name, "# A\n" + block + "# B\nbody\n", "# A\n" + block + "# B\nbody rule\n")
+        expect(f"edit under the heading after a {name} fence, B declared", run(o, n, "--declared", "B").returncode, 0)
+        expect(f"edit under the heading after a {name} fence, A declared", run(o, n, "--declared", "A").returncode, 3)
+        expect(f"--must-in finds the text after a {name} fence", run(o, n, "--must-in", "B::rule").returncode, 0)
+
+
+def full_report(tmp: str) -> None:
+    """Ledger 4: --out keeps long lines whole, and a report that cannot be written exits 2, not 1."""
+    head, tail = "H" * 30, "y" * 240
+    o, n = pair(
+        tmp,
+        "long",
+        f"# A\n{tail}REMOVED-END\nSTART-OLD{tail}CHANGED-END-OLD\n",
+        f"# A\nSTART-NEW{tail}CHANGED-END-NEW\n{head}{tail}ADDED-END\n",
+    )
+    report = Path(tmp, "report.md")
+    expect("--out writes", run(o, n, "--out", str(report)).returncode, 0)
+    text = report.read_text(encoding="utf-8")
+    for whole in (f"{tail}REMOVED-END", f"START-OLD{tail}CHANGED-END-OLD", f"START-NEW{tail}CHANGED-END-NEW",
+                  f"{head}{tail}ADDED-END"):
+        if whole not in text:
+            raise SystemExit(f"version_diff contract: --out report lost part of a long line ({whole[-20:]})")
+    unwritable = run(o, n, "--out", tmp)
+    expect("--out to a directory", unwritable.returncode, 2)
+    if "Traceback" in unwritable.stdout + unwritable.stderr:
+        raise SystemExit("version_diff contract: --out failure printed a traceback")
+    expect("--out failure outranks a failed check", run(o, n, "--out", tmp, "--must", "absent").returncode, 2)
+    # The report is renamed into place, so a link at the --out path (even one swapped in while rendering) is
+    # replaced and never written through.
+    other = Path(tmp, "elsewhere.md")
+    other.write_text("keep me\n", encoding="utf-8")
+    link = Path(tmp, "report-link.md")
+    os.symlink(other, link)
+    expect("--out onto a link to another file", run(o, n, "--out", str(link)).returncode, 0)
+    if other.read_text(encoding="utf-8") != "keep me\n" or link.is_symlink():
+        raise SystemExit("version_diff contract: --out wrote through a link instead of replacing it")
+    # The target becomes a link to OLD while the report is being built: refused at write time, OLD intact.
+    spec = importlib.util.spec_from_file_location("version_diff_race", TOOL)
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    swapped, before, real_diff = Path(tmp, "swapped.md"), Path(o).read_bytes(), tool.diff
+
+    def diff_then_swap(*args):
+        os.symlink(o, swapped)
+        return real_diff(*args)
+
+    tool.diff, argv = diff_then_swap, sys.argv
+    sys.argv = ["version_diff.py", o, n, "--out", str(swapped)]
+    try:
+        code = tool.main()
+    finally:
+        sys.argv, tool.diff = argv, real_diff
+    expect("--out swapped to a link to OLD while rendering", code, 2)
+    if Path(o).read_bytes() != before:
+        raise SystemExit("version_diff contract: --out swapped mid-run overwrote OLD")
+    for side, target in (("OLD", o), ("NEW", n)):
+        before = Path(target).read_bytes()
+        expect(f"--out onto {side}", run(o, n, "--out", target).returncode, 2)
+        if Path(target).read_bytes() != before:
+            raise SystemExit(f"version_diff contract: --out overwrote the {side} input")
+
+
+def help_text() -> None:
+    """MISA 3's note: --help describes section labels the way the card does (whole token that opens the heading)."""
+    text = run("--help").stdout
+    if "contains SECTION" in text or "whole token" not in text:
+        raise SystemExit("version_diff contract: --help still describes SECTION as a substring")
+
+
+def renderers_missing() -> list[str]:
+    missing = [m for m in OFFICE_MODULES if importlib.util.find_spec(m) is None]
+    missing += [t for t in RENDER_TOOLS if shutil.which(t) is None]
+    soffice = (shutil.which("soffice") or shutil.which("libreoffice")
+               or (os.path.isfile("/Applications/LibreOffice.app/Contents/MacOS/soffice") and "app"))
+    return missing + ([] if soffice else ["soffice"])
+
+
+def docx_file(path: Path, body: str, url: str) -> str:
+    import docx
+    from docx.opc.constants import RELATIONSHIP_TYPE
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    d = docx.Document()
+    d.add_heading("Links", level=1)
+    p = d.add_paragraph("See ")
+    link = OxmlElement("w:hyperlink")
+    link.set(qn("r:id"), d.part.relate_to(url, RELATIONSHIP_TYPE.HYPERLINK, is_external=True))
+    run_el, text_el = OxmlElement("w:r"), OxmlElement("w:t")
+    text_el.text = "the guide"
+    run_el.append(text_el)
+    link.append(run_el)
+    p._p.append(link)
+    d.add_heading("Body", level=1)
+    d.add_paragraph(body)
+    d.save(path)
+    return str(path)
+
+
+def pptx_file(path: Path, body: str, url: str) -> str:
+    import pptx
+    from pptx.util import Inches
+
+    deck = pptx.Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    slide.shapes.add_textbox(Inches(1), Inches(1), Inches(6), Inches(1)).text_frame.text = body
+    r = slide.shapes.add_textbox(Inches(1), Inches(3), Inches(6), Inches(1)).text_frame.paragraphs[0].add_run()
+    r.text = "the guide"
+    r.hyperlink.address = url
+    deck.save(path)
+    return str(path)
+
+
+def hidden_deck(path: Path, body: str) -> str:
+    """Two slides; slide 1 is hidden and only slide 2's picture differs, so only --visual sees the change."""
+    import pptx
+    from pptx.util import Inches
+    from PIL import Image
+
+    png = path.with_suffix(".png")
+    Image.new("RGB", (60, 60), "white" if body == "before" else "black").save(png)
+    deck = pptx.Presentation()
+    for _ in range(2):
+        deck.slides.add_slide(deck.slide_layouts[6])
+    deck.slides[0]._element.set("show", "0")
+    deck.slides[1].shapes.add_picture(str(png), Inches(1), Inches(1))
+    deck.save(path)
+    return str(path)
+
+
+def xlsx_file(path: Path, body: str, url: str) -> str:
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Data"
+    ws["A1"] = body
+    ws["A2"] = "the guide"
+    ws["A2"].hyperlink = url
+    wb.save(path)
+    return str(path)
+
+
+def pdf_file(path: Path, color: str) -> str:
+    from PIL import Image
+
+    Image.new("RGB", (300, 300), color).save(path, "PDF")
+    return str(path)
+
+
+def office_and_pdf(tmp: str) -> None:
+    """Ledger 3: link targets, visual changes on undeclared pages, and Office --visual that actually renders."""
+    missing = renderers_missing()
+    if missing:
+        if os.environ.get("VERSION_DIFF_REQUIRE_RENDERERS") == "1":
+            raise SystemExit("version_diff contract: Office/PDF cases required but missing: " + ", ".join(missing))
+        print("version_diff contract: Office/PDF cases skipped (missing: " + ", ".join(missing) + ")")
+        return
+    a, b = "https://example.com/a", "https://example.com/b"
+    makers = (("docx", docx_file, "Body", "p.1"), ("pptx", pptx_file, "1枚目", "1枚目"), ("xlsx", xlsx_file, "Data", "p.1"))
+    for ext, make, section, page in makers:
+        old = make(Path(tmp, f"link_old.{ext}"), "same body", a)
+        new = make(Path(tmp, f"link_new.{ext}"), "same body", b)
+        moved = run(old, new)
+        if b not in moved.stdout:
+            raise SystemExit(f"version_diff contract: {ext} link target change not listed")
+        expect(f"{ext} link target change outside the declaration", run(old, new, "--declared", "Elsewhere").returncode, 3)
+        # Positive control: a normal Office pair renders, and a change declared by section and page passes.
+        edited = make(Path(tmp, f"edit_new.{ext}"), "edited body", a)
+        visual = run(old, edited, "--visual", "--declared", section, "--declared", page)
+        expect(f"{ext} --visual with the change declared", visual.returncode, 0)
+        if f"見た目が変わったページ：{page}" not in visual.stdout:
+            raise SystemExit(f"version_diff contract: {ext} --visual did not see the edited page")
+        if ext == "docx":
+            expect(f"{ext} --visual with the page left undeclared",
+                   run(old, edited, "--visual", "--declared", section).returncode, 3)
+    # A hidden slide is not rendered: the page that changed is the deck's slide 2, and is declared as such.
+    old, new = hidden_deck(Path(tmp, "hidden_old.pptx"), "before"), hidden_deck(Path(tmp, "hidden_new.pptx"), "after")
+    expect("pptx change on slide 2 behind a hidden slide 1, declared 2枚目",
+           run(old, new, "--visual", "--declared", "2枚目").returncode, 0)
+    expect("pptx change on slide 2 behind a hidden slide 1, declared 1枚目",
+           run(old, new, "--visual", "--declared", "1枚目").returncode, 3)
+    white, black = pdf_file(Path(tmp, "white.pdf"), "white"), pdf_file(Path(tmp, "black.pdf"), "black")
+    expect("pdf image-only change on an undeclared page", run(white, black, "--visual", "--declared", "p.9").returncode, 3)
+    expect("pdf image-only change on a declared page", run(white, black, "--visual", "--declared", "p.1").returncode, 0)
+    expect("pdf image-only change inside a declared range",
+           run(white, black, "--visual", "--declared", "p.1-p.3").returncode, 0)
+    # Extraction works but rendering does not: pdftoppm is missing from PATH.
+    bin_dir = Path(tmp, "bin-no-pdftoppm")
+    bin_dir.mkdir()
+    for tool in ("pdftotext", "pdfimages"):
+        os.symlink(shutil.which(tool), bin_dir / tool)
+    env = dict(os.environ, PATH=str(bin_dir))
+    expect("render failure after extraction", run(white, black, "--visual", env=env).returncode, 2)
+    expect("render failure outranks a failed check",
+           run(white, black, "--visual", "--must", "absent", env=env).returncode, 2)
+
+
+def package_gate() -> None:
+    """Ledger 5: the release package must refuse to build without the CLI the card tells readers to run."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import package_skills
+
+    with tempfile.TemporaryDirectory() as out:
+        package_skills.build(Path(out, "full.tar.gz"))  # runs the card's command from the extracted tarball
+        kept = package_skills.PACKAGE_REFERENCE_FILES
+        package_skills.PACKAGE_REFERENCE_FILES = [p for p in kept if p.name != "version_diff.py"]
+        try:
+            package_skills.build(Path(out, "without-cli.tar.gz"))
+        except SystemExit as stop:
+            if "scripts/version_diff.py" not in str(stop):
+                raise SystemExit(f"version_diff contract: package gate failed for another reason: {stop}")
+        else:
+            raise SystemExit("version_diff contract: a package without scripts/version_diff.py was built")
+        finally:
+            package_skills.PACKAGE_REFERENCE_FILES = kept
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

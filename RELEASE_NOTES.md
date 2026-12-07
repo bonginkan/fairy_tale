@@ -1,5 +1,21 @@
 # Release Notes
 
+## 0.2.47 — Fixes shown as a machine diff
+
+- **A fix could change more than it said.** A fixer who rewrites a whole
+  deliverable can move lines nobody asked about, and a pasted diff is only
+  as good as the person pasting it.
+- **New script: `scripts/version_diff.py`.** It compares two versions of a
+  deliverable (text, Word, PowerPoint, Excel, PDF), lists removed, changed
+  and added lines, and lists every change outside the sections the fixer
+  declared (`--declared`). The reviewer regenerates the diff and pins the
+  signed-off version with `--old-sha`; `--must` / `--must-not` run the
+  reviewer's one-line pass tests; `--visual` compares pages as images.
+- **The Helix Speedrun card carries two new review rules.** Fixes are shown
+  as a machine diff with changes outside the declared sections caught by
+  machine, and each blocker carries a one-line pass test written by the
+  reviewer.
+
 ## 0.2.46 — Project management principles
 
 - **Projects needed a human hand too often.** The new card sets out how a
