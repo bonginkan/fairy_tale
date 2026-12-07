@@ -7,18 +7,25 @@ without being asked to. A blocking finding may carry a one-line check written by
 here and does not send a version that fails one.
 
 usage:
-  version_diff.py OLD NEW [--must TEXT]... [--must-not TEXT]... [--max-lines N] [--out PATH]
-                  [--old-sha PREFIX] [--new-sha PREFIX] [--declared TEXT]... [--visual]
+  version_diff.py OLD NEW [--must TEXT]... [--must-not TEXT]... [--must-in SECTION::TEXT]... [--must-not-in SECTION::TEXT]...
+                  [--max-lines N] [--out PATH] [--old-sha PREFIX] [--new-sha PREFIX] [--declared SECTION]... [--visual]
   formats: .md .txt .csv .html .json (as text), .docx, .pptx, .xlsx, .pdf (pdftotext)
+  lines are compared exactly: indentation, spacing, blank lines (text files) and character forms are changes too;
+  link targets in docx / pptx / xlsx are compared even when the link text stays the same
   --old-sha / --new-sha: SHA-256 prefix (8+ hex) the file must start with; a mismatch exits 2 before diffing
-  --max-lines: lines to show per section on the console (0 = all); --out writes the complete report to a file
-  --declared: section the fixer claims to have changed (substring of the heading / slide / sheet / page label);
-              changes outside every declared section are listed as 宣言外
+  --max-lines: lines to show per section on the console (0 = all); --out writes the complete, untruncated report to a file
+  SECTION: a heading / slide / sheet / page label that must open the heading as a whole token, after any '#' marks
+           ("§3" selects "# §3 Hours", not "# §30 Appendix" or "# Appendix (see §3)"); page ranges as "p.3-p.7"
+  --declared: section the fixer claims to have changed. A change counts as declared only when every section it touches,
+              in the old and in the new version, is declared; anything else is listed as 宣言外. With --visual, a page whose
+              image changed is declared only by its page label (p.N, or N枚目 for pptx)
   --visual: render both versions and compare page images (pdftoppm; soffice for docx/pptx/xlsx)
-exit code: 0 = all checks passed (or none given), 1 = a check failed, 2 = could not read a file or a SHA prefix did not match,
+exit code: 0 = all checks passed (or none given), 1 = a check failed,
+           2 = could not read a file, a SHA prefix did not match, an option was malformed, --visual could not compare,
+               or --out could not be written,
            3 = no check failed but there is a change outside the declared sections
 """
-import argparse, difflib, hashlib, os, re, subprocess, sys, tempfile, unicodedata
+import argparse, difflib, hashlib, os, pathlib, re, shutil, subprocess, sys, tempfile, unicodedata
 
 
 def norm(s):
@@ -26,10 +33,58 @@ def norm(s):
 
 
 TOP = "(冒頭)"
+W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 
 
 def short_sha(data):
     return hashlib.sha256(data).hexdigest()[:16]
+
+
+def label_ok(label):
+    """A section label must name something: empty, blank or '#'-only labels would select every heading."""
+    return bool(norm(label).strip("#").strip())
+
+
+def label_re(label):
+    """The label must open the heading (after any '#' marks) as a whole token, so "§3" selects "# §3 Hours"
+    but neither "# §30 Appendix" nor "# Appendix (see §3)"."""
+    return re.compile(r"^[#\s]*%s(?![0-9A-Za-z])" % re.escape(norm(label)))
+
+
+PAGE_RANGE = re.compile(r"p\.(\d+)\s*[-~〜]\s*(?:p\.)?(\d+)")
+
+
+def covers(labels, section):
+    """True when one of the labels selects the section; "p.3-p.7" selects the pages p.3 to p.7."""
+    page = re.fullmatch(r"p\.(\d+)", section)
+    for label in labels:
+        m = PAGE_RANGE.fullmatch(norm(label))
+        if m:
+            if page and int(m.group(1)) <= int(page.group(1)) <= int(m.group(2)):
+                return True
+        elif label_re(label).search(section):
+            return True
+    return False
+
+
+def docx_links(el, part):
+    """'text → target' for each hyperlink and HYPERLINK field inside an element, so a link whose text stays the same
+    but whose target changes still shows as a change."""
+    out = []
+    for h in el.iter(W + "hyperlink"):
+        if any(a.tag.endswith("}Fallback") for a in h.iterancestors()):  # the same box is stored twice
+            continue
+        rid = h.get(R + "id")
+        target = part.rels[rid].target_ref if rid and rid in part.rels else ""
+        if h.get(W + "anchor"):
+            target += "#" + h.get(W + "anchor")
+        out.append("%s → %s" % ("".join(t.text or "" for t in h.iter(W + "t")), target))
+    field = "".join(t.text or "" for t in el.iter(W + "instrText"))
+    field += " ".join(f.get(W + "instr") or "" for f in el.iter(W + "fldSimple"))
+    if "HYPERLINK" in field:
+        out.append("(フィールド) " + field.strip())
+    return out
 
 
 def lines_docx(path):
@@ -44,6 +99,7 @@ def lines_docx(path):
             if (p.style.name or "").startswith(("Heading", "見出し")) and p.text.strip():
                 sec = p.text
             out.append((sec, p.text))
+            out += [(sec, "[リンク] " + l) for l in docx_links(el, d.part)]
         elif el.tag.endswith("}tbl"):
             t = docx.table.Table(el, d)
             for ri, row in enumerate(t.rows, 1):
@@ -52,6 +108,7 @@ def lines_docx(path):
                     if not cells or cells[-1] != c.text:  # merged cells repeat their text
                         cells.append(c.text)
                 tables.append((sec, "[表%d 行%d] %s" % (tn, ri, " | ".join(cells))))
+                tables += [(sec, "[表%d 行%d リンク] %s" % (tn, ri, l)) for l in docx_links(row._tr, d.part)]
             tn += 1
     out += tables
     for si, s in enumerate(d.sections, 1):
@@ -59,8 +116,9 @@ def lines_docx(path):
                              ("[フッター]", (s.footer, s.first_page_footer, s.even_page_footer))):
             for part in parts:
                 if not part.is_linked_to_previous:
-                    out += [(label, "%s %s" % (label, p.text)) for p in part.paragraphs]
-    W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+                    for p in part.paragraphs:
+                        out.append((label, "%s %s" % (label, p.text)))
+                        out += [(label, "%s リンク %s" % (label, l)) for l in docx_links(p._p, part.part)]
     for tx in d.element.body.iter(W + "txbxContent"):
         if any(a.tag.endswith("}Fallback") for a in tx.iterancestors()):  # the same box is stored twice
             continue
@@ -71,12 +129,28 @@ def lines_docx(path):
             for c in ET.fromstring(z.read("word/comments.xml")).iter(W + "comment"):
                 body = " ".join("".join(t.text or "" for t in p.iter(W + "t")) for p in c.iter(W + "p"))
                 out.append(("[コメント]", "[コメント] %s: %s" % (c.get(W + "author", ""), body)))
-    R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
     for el in d.element.body.iter():
         rid = el.get(R + "embed") or (el.get(R + "id") if el.tag.endswith("}imagedata") else None)
         if rid and rid in d.part.rels and d.part.rels[rid].reltype.endswith("/image"):
             blob = d.part.rels[rid].target_part.blob
             out.append(("[画像]", "[画像] %s %dバイト" % (short_sha(blob), len(blob))))
+    return out
+
+
+def pptx_links(sh):
+    """'text → address' for the shape's click link and the links on its text runs (table cells included)."""
+    out = []
+    try:
+        address = sh.click_action.hyperlink.address
+    except Exception:  # shapes without a click action
+        address = None
+    if address:
+        out.append("(図形) → %s" % address)
+    frames = [sh.text_frame] if sh.has_text_frame else []
+    if getattr(sh, "has_table", False) and sh.has_table:
+        frames += [c.text_frame for row in sh.table.rows for c in row.cells]
+    for tf in frames:
+        out += ["%s → %s" % (r.text, r.hyperlink.address) for p in tf.paragraphs for r in p.runs if r.hyperlink.address]
     return out
 
 
@@ -87,6 +161,7 @@ def pptx_shapes(shapes, si, out):
             continue
         if sh.has_text_frame:
             out += [("%d枚目" % si, "[%d枚目] %s" % (si, p)) for p in sh.text_frame.text.splitlines()]
+        out += [("%d枚目" % si, "[%d枚目 リンク] %s" % (si, l)) for l in pptx_links(sh)]
         pos = "%s,%s,%s,%s" % (sh.left, sh.top, sh.width, sh.height)
         if getattr(sh, "has_table", False) and sh.has_table:
             out.append(("%d枚目" % si, "[%d枚目 表位置] %s" % (si, pos)))
@@ -120,6 +195,10 @@ def lines_xlsx(path):
                 if c.value is not None and str(c.value).strip():
                     fmt = "" if c.number_format == "General" else " fmt=%s" % c.number_format
                     out.append((ws.title, "[%s!%s] %s%s" % (ws.title, c.coordinate, c.value, fmt)))
+                link = getattr(c, "hyperlink", None)
+                if link is not None:
+                    target = (link.target or "") + ("#" + link.location if link.location else "")
+                    out.append((ws.title, "[%s!%s リンク] %s" % (ws.title, c.coordinate, target)))
     return out
 
 
@@ -162,10 +241,14 @@ def lines_text(path):
 
 
 def read_items(path):
-    """Non-empty normalised (section, line) pairs of a file."""
+    """(section, line) pairs of a file. Sections are normalised for matching labels; lines keep their exact text, so
+    indentation, spacing and character forms count as changes. Text files keep their blank lines (they end paragraphs
+    and lists); in the other formats a blank line carries nothing the page images do not show."""
     ext = os.path.splitext(path)[1].lower()
-    raw = {".docx": lines_docx, ".pptx": lines_pptx, ".xlsx": lines_xlsx, ".pdf": lines_pdf}.get(ext, lines_text)
-    return [(norm(s), n) for s, n in ((s, norm(l)) for s, l in raw(path)) if n]
+    raw = {".docx": lines_docx, ".pptx": lines_pptx, ".xlsx": lines_xlsx, ".pdf": lines_pdf}.get(ext)
+    if raw is None:
+        return [(norm(s), l) for s, l in lines_text(path)]
+    return [(norm(s), l) for s, l in raw(path) if l.strip()]
 
 
 def read_lines(path):
@@ -173,28 +256,41 @@ def read_lines(path):
 
 
 def diff(old, new):
-    """Removed, changed (old -> new) and added items, in document order. Items are (section, line) pairs."""
-    removed, changed, added = [], [], []
+    """Removed, changed (old -> new), added and section-shifted items, in document order. Items are (section, line)
+    pairs; changed items pair the old item with the new one, so a change is attributed to its sections on both sides.
+    Shifted items are (old section, new section, line) for an unchanged line that now sits under another heading, as
+    after a heading is renamed, inserted or removed."""
+    removed, changed, added, shifted = [], [], [], []
     sm = difflib.SequenceMatcher(None, [t for _, t in old], [t for _, t in new], autojunk=False)
     for op, i1, i2, j1, j2 in sm.get_opcodes():
-        if op == "delete":
-            removed += old[i1:i2]
-        elif op == "insert":
-            added += new[j1:j2]
-        elif op == "replace":
-            a, b = old[i1:i2], new[j1:j2]
-            for k in range(max(len(a), len(b))):
-                if k < len(a) and k < len(b):
-                    changed.append((a[k], b[k]))
-                elif k < len(a):
-                    removed.append(a[k])
-                else:
-                    added.append(b[k])
-    return removed, changed, added
+        if op == "equal":
+            shifted += [(s, ns, t) for (s, t), (ns, _) in zip(old[i1:i2], new[j1:j2]) if s != ns]
+            continue
+        a, b = old[i1:i2], new[j1:j2]
+        for k in range(max(len(a), len(b))):
+            if k < len(a) and k < len(b):
+                changed.append((a[k], b[k]))
+            elif k < len(a):
+                removed.append(a[k])
+            else:
+                added.append(b[k])
+    return removed, changed, added, shifted
 
 
 def clip(s, n=160):
     return s if len(s) <= n else s[:n - 1] + "…"
+
+
+def show_line(s, full):
+    """A line for the report: the whole of it in the full report, clipped on the console."""
+    return "（空行）" if not s.strip() else s if full else clip(s)
+
+
+def show_pair(a, b, full):
+    """A changed line, old -> new. A change that only touches spacing or character forms is quoted so it can be seen."""
+    if norm(a) == norm(b):
+        return "- 「%s」\n  → 「%s」（空白・字下げ・字形だけの変更）" % (a, b)
+    return "- %s\n  → %s" % ((a, b) if full else around(a, b))
 
 
 def around(a, b, ctx=40):
@@ -217,14 +313,23 @@ def file_id(path):
     return hashlib.sha256(data).hexdigest(), len(data)
 
 
+def find_soffice():
+    """LibreOffice's converter: on PATH, or in its default install location on macOS / Windows."""
+    for c in (shutil.which("soffice"), shutil.which("libreoffice"),
+              "/Applications/LibreOffice.app/Contents/MacOS/soffice",
+              os.path.join(os.environ.get("PROGRAMFILES", r"C:\Program Files"), "LibreOffice", "program", "soffice.exe")):
+        if c and os.path.isfile(c):
+            return c
+    raise RuntimeError("soffice（LibreOffice）が見つからない")
+
+
 def render_pages(path, tmp, tag):
     """PNG page images (50 dpi) of a file, in page order. Office files go through soffice first."""
     d = os.path.join(tmp, tag)
     os.makedirs(d)
     pdf = path
     if os.path.splitext(path)[1].lower() != ".pdf":
-        soffice = shutil.which("soffice") or "/opt/homebrew/bin/soffice"
-        r = subprocess.run([soffice, "-env:UserInstallation=file://" + os.path.join(tmp, "lo"),
+        r = subprocess.run([find_soffice(), "-env:UserInstallation=" + pathlib.Path(tmp, "lo").resolve().as_uri(),
                             "--headless", "--convert-to", "pdf", "--outdir", d, path],
                            capture_output=True, text=True, timeout=300)
         pdf = os.path.join(d, os.path.splitext(os.path.basename(path))[0] + ".pdf")
@@ -238,33 +343,38 @@ def render_pages(path, tmp, tag):
 
 
 def page_changed(pa, pb):
-    """True when more than 0.1% of pixels differ by more than 16 in any channel."""
+    """True when any pixel differs by more than 16 in any channel. Rendering is deterministic, so the same content gives
+    the same pixels; a share-of-the-page threshold would hide a one-word or one-icon change."""
     from PIL import Image, ImageChops
     a, b = Image.open(pa).convert("RGB"), Image.open(pb).convert("RGB")
     if a.size != b.size:
         return True
     r, g, bl = ImageChops.difference(a, b).split()
     hist = ImageChops.lighter(ImageChops.lighter(r, g), bl).histogram()
-    return sum(hist[17:]) > a.size[0] * a.size[1] * 0.001
+    return sum(hist[17:]) > 0
 
 
 def visual_report(old_path, new_path):
-    """(lines, ok) describing which pages look different; ok is False when the comparison could not run. Never raises."""
+    """(lines, ok, pages): which pages look different; ok is False when the comparison could not run; pages are
+    (kind, page number) for each changed, added and removed page. Never raises."""
     ok = (".pdf", ".docx", ".pptx", ".xlsx")
     if not all(os.path.splitext(x)[1].lower() in ok for x in (old_path, new_path)):
-        return ["見た目の比較は pdf・docx・pptx・xlsx だけ対応（比較できなかった）"], False
+        return ["見た目の比較は pdf・docx・pptx・xlsx だけ対応（比較できなかった）"], False, []
     try:
         with tempfile.TemporaryDirectory(prefix="vdiff-") as tmp:
             po, pn = render_pages(old_path, tmp, "old"), render_pages(new_path, tmp, "new")
-            diffs = ["p.%d" % (i + 1) for i in range(min(len(po), len(pn))) if page_changed(po[i], pn[i])]
+            diffs = [i + 1 for i in range(min(len(po), len(pn))) if page_changed(po[i], pn[i])]
     except Exception as e:  # soffice, pdftoppm or Pillow missing, or the file does not render
-        return ["見た目の比較に失敗：%s（soffice・pdftoppm・Pillow が要る）" % e], False
-    out = ["見た目が変わったページ：" + "、".join(diffs)] if diffs else []
+        return ["見た目の比較に失敗：%s（soffice・pdftoppm・Pillow が要る）" % e], False, []
+    out = ["見た目が変わったページ：" + "、".join("p.%d" % n for n in diffs)] if diffs else []
+    pages = [("見た目が変わった", n) for n in diffs]
     if len(pn) > len(po):
         out.append("増えたページ：p.%d〜p.%d" % (len(po) + 1, len(pn)))
+        pages += [("増えたページ", n) for n in range(len(po) + 1, len(pn) + 1)]
     if len(po) > len(pn):
         out.append("消えたページ：p.%d〜p.%d" % (len(pn) + 1, len(po)))
-    return (out or ["見た目の変化なし（%d ページ）" % len(pn)]), True
+        pages += [("消えたページ", n) for n in range(len(pn) + 1, len(po) + 1)]
+    return (out or ["見た目の変化なし（%d ページ）" % len(pn)]), True, pages
 
 
 def sha_prefix(v):
@@ -280,16 +390,24 @@ def main():
     ap.add_argument("--must", action="append", default=[], help="text the new version must contain")
     ap.add_argument("--must-not", action="append", default=[], help="text the new version must not contain")
     ap.add_argument("--must-in", action="append", default=[], metavar="SECTION::TEXT",
-                    help="TEXT must appear in a section whose heading contains SECTION")
+                    help="TEXT must appear in a section whose heading SECTION opens as a whole token "
+                         "(§3 selects '§3 Hours', not '§30' or 'Appendix (see §3)')")
     ap.add_argument("--must-not-in", action="append", default=[], metavar="SECTION::TEXT",
-                    help="TEXT must not appear in any section whose heading contains SECTION")
+                    help="TEXT must not appear in any section whose heading SECTION opens as a whole token")
     ap.add_argument("--max-lines", type=int, default=0, help="lines to show per section on the console (0 = all)")
-    ap.add_argument("--out", help="write the complete report to this file")
+    ap.add_argument("--out", help="write the complete, untruncated report to this file")
     ap.add_argument("--old-sha", type=sha_prefix, help="SHA-256 prefix OLD must start with")
     ap.add_argument("--new-sha", type=sha_prefix, help="SHA-256 prefix NEW must start with")
-    ap.add_argument("--declared", action="append", default=[], help="section the fixer claims to have changed")
+    ap.add_argument("--declared", action="append", default=[], metavar="SECTION",
+                    help="section the fixer claims to have changed; the label opens the heading as a whole token "
+                         "(p.N or a range p.N-p.M for pages)")
     ap.add_argument("--visual", action="store_true", help="compare rendered page images")
     a = ap.parse_args()
+    blank = [d for d in a.declared if not label_ok(d)]
+    if blank:
+        print("--declared に節の名前が無い：%s（空・空白・'#' だけの宣言は全部の節を覆うので受け付けない）"
+              % "、".join(repr(d) for d in blank))
+        return 2
     try:
         (old_sha, old_size), (new_sha, new_size) = file_id(a.old), file_id(a.new)
     except Exception as e:
@@ -305,19 +423,16 @@ def main():
     except Exception as e:  # unreadable or unsupported file
         print("読めなかった：%s" % e)
         return 2
-    removed, changed, added = diff(old, new)
+    removed, changed, added, shifted = diff(old, new)
     body = norm("\n".join(t for _, t in new))
     fails = ["「%s」が無い" % t for t in a.must if norm(t) not in body]
     fails += ["「%s」が残っている" % t for t in a.must_not if norm(t) in body]
     for spec, want in [(x, True) for x in a.must_in] + [(x, False) for x in a.must_not_in]:
         sec, sep, text = spec.partition("::")
-        if not sep or not sec.strip() or not text.strip():
+        if not sep or not label_ok(sec) or not text.strip():
             print("--must-in / --must-not-in は「節::文言」の形で：%s" % spec)
             return 2
-        # The name must open the heading (after any '#' marks) as a whole token, so "§3" selects
-        # "# §3 Hours" but neither "# §30 Appendix" nor "# Appendix (see §3)".
-        sec_re = re.compile(r"^[#\s]*%s(?![0-9A-Za-z])" % re.escape(norm(sec)))
-        lines = [t for s, t in new if sec_re.search(s)]
+        lines = [t for s, t in new if covers([sec], s)]
         if not lines:
             fails.append("節「%s」が無い" % sec)
             continue
@@ -326,23 +441,37 @@ def main():
             fails.append("節「%s」に「%s」が無い" % (sec, text))
         if not want and hit:
             fails.append("節「%s」に「%s」が残っている" % (sec, text))
-    declared = [norm(t) for t in a.declared]
-    outside = []  # (kind, section, line) not covered by --declared
-    if declared:
-        for kind, items in (("消えた", removed),
-                            ("変わった", [(sb, "%s → %s" % (ta, tb)) for (_, ta), (sb, tb) in changed]),
-                            ("増えた", added)):
-            outside += [(kind, s, t) for s, t in items if not any(d in s for d in declared)]
-    visual, visual_ok = visual_report(a.old, a.new) if a.visual else ([], True)
+    visual, visual_ok, pages = visual_report(a.old, a.new) if a.visual else ([], True, [])
+    declared = a.declared
+    outside = []  # (kind, undeclared sections, line); a change is declared only when every section it touches is declared
 
-    def render(limit):
+    def flag(kind, sections, text):
+        bad = [s for s in dict.fromkeys(sections) if not covers(declared, s)]
+        if bad:
+            outside.append((kind, "、".join(bad), text))
+
+    if declared:
+        for s, t in removed:
+            flag("消えた", (s,), t)
+        for (sa, ta), (sb, tb) in changed:
+            flag("変わった", (sa, sb), "%s → %s" % (ta, tb))
+        for s, t in added:
+            flag("増えた", (s,), t)
+        for s, ns, t in shifted:
+            flag("節が変わった", (s, ns), "%s（%s → %s）" % (t, s, ns))
+        slides = os.path.splitext(a.new)[1].lower() == ".pptx"
+        for kind, n in pages:  # a page image is declared only by its page label
+            if not any(covers(declared, p) for p in ["p.%d" % n] + (["%d枚目" % n] if slides else [])):
+                outside.append(("見た目", "p.%d" % n, kind))
+
+    def render(limit, full):
         out = ["OLD: %s  sha256=%s  %d バイト" % (os.path.basename(a.old), old_sha[:16], old_size),
                "NEW: %s  sha256=%s  %d バイト" % (os.path.basename(a.new), new_sha[:16], new_size),
                "**%s → %s の差分**（消えた %d 行・変わった %d 行・増えた %d 行。全 %d 行 → %d 行）" % (
                    os.path.basename(a.old), os.path.basename(a.new), len(removed), len(changed), len(added), len(old), len(new))]
-        for title, items, fmt in (("消えた行", [t for _, t in removed], lambda x: "- " + clip(x)),
-                                  ("変わった行", [(x, y) for (_, x), (_, y) in changed], lambda x: "- %s\n  → %s" % around(*x)),
-                                  ("増えた行", [t for _, t in added], lambda x: "- " + clip(x))):
+        for title, items, fmt in (("消えた行", [t for _, t in removed], lambda x: "- " + show_line(x, full)),
+                                  ("変わった行", [(x, y) for (_, x), (_, y) in changed], lambda x: show_pair(*x, full=full)),
+                                  ("増えた行", [t for _, t in added], lambda x: "- " + show_line(x, full))):
             if items:
                 out.append("\n" + title)
                 out += [fmt(x) for x in (items[:limit] if limit else items)]
@@ -352,7 +481,7 @@ def main():
             out += ["\n見た目の比較（--visual）"] + visual
         if declared:
             out.append("\n宣言外の変更（%d 件）" % len(outside))
-            out += ["- [%s] %s：%s" % (k, s, clip(t, 200)) for k, s, t in outside]
+            out += ["- [%s] %s：%s" % (k, s, t if full else clip(t, 200)) for k, s, t in outside]
         checks = len(a.must) + len(a.must_not) + len(a.must_in) + len(a.must_not_in)
         if checks:
             out.append("\n合否の確かめ（reviewer の物差し）：%d 件中 %s" % (
@@ -360,10 +489,14 @@ def main():
             out += ["- 落ちた：" + f for f in fails]
         return out
 
-    print("\n".join(render(a.max_lines)))
+    print("\n".join(render(a.max_lines, False)))
     if a.out:
-        with open(a.out, "w", encoding="utf-8") as f:
-            f.write("\n".join(render(0)) + "\n")
+        try:
+            with open(a.out, "w", encoding="utf-8") as f:
+                f.write("\n".join(render(0, True)) + "\n")
+        except OSError as e:
+            print("\n全文を書き出せなかった：%s（%s）。添付する全文が無いので止める" % (a.out, e.strerror or e))
+            return 2
         print("\n全文を書き出した：%s" % os.path.abspath(a.out))
     if not visual_ok:
         print("見た目の比較ができなかったので止める（--visual を求められた版は、比較できるまで通さない）")

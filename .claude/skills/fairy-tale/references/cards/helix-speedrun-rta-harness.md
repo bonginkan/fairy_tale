@@ -53,7 +53,14 @@ sign-off, and the floor do not change.
   sections are caught by machine.** A fix replaces only the affected lines
   and does not rewrite the whole deliverable. The implementer passes the
   sections it changed, per ledger number, to `scripts/version_diff.py
-  --declared`, and attaches the full diff written with `--out`. The reviewer
+  --declared`, and attaches the full diff written with `--out`, which keeps
+  long lines whole (a report that cannot be written exits 2). A section is
+  named by the label that opens its heading as a whole token (`# A` does not
+  cover `# AB`; an empty label is refused with exit 2). A change counts as
+  declared only when every section it touches, in the old and the new
+  version, is declared, so renaming an undeclared heading or moving lines
+  out of an undeclared section is caught; indentation, spacing and blank
+  lines are changes too. The reviewer
   treats a pasted diff as a reference only and regenerates it: the old
   version is pinned with `--old-sha` to the SHA-256 of the signed-off
   version, and a mismatch stops the review. In the first fix round, when
@@ -63,8 +70,17 @@ sign-off, and the floor do not change.
   outside the declaration is checked one by one; a version with an
   unexplained change outside the declaration does not pass. Word,
   PowerPoint, Excel and PDF files are also compared page by page with
-  `--visual`, which needs soffice, pdftoppm and Pillow; when the pages
-  cannot be compared the tool exits 2 and the version does not pass.
+  `--visual`, which needs soffice, pdftoppm and Pillow. A page whose image
+  changed must itself be declared (`p.3`, a range `p.3-p.7`, or `3枚目` for
+  slides); when the pages cannot be compared the tool exits 2 and the
+  version does not pass. The text comparison reads body text, tables,
+  headers and footers, text boxes, comments, link targets and images in
+  Word; text, tables, notes, link targets and images in PowerPoint; cell
+  values, formats, merged ranges, link targets and sheet state in Excel;
+  and text and image counts per page in PDF. Anything else (footnotes,
+  charts, SmartArt, cell comments, PDF link targets) shows only in
+  `--visual` or when the file is opened, so a fix that touches it says so
+  in the review request and the reviewer opens the file.
 - **Each blocker carries a one-line pass test.** The reviewer attaches to
   every blocker a check a machine can run (for example "§3 contains the
   after-hours transfer sentence", "the old Owner paragraph is absent").
