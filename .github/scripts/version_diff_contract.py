@@ -163,6 +163,11 @@ def full_report(tmp: str) -> None:
     if "Traceback" in unwritable.stdout + unwritable.stderr:
         raise SystemExit("version_diff contract: --out failure printed a traceback")
     expect("--out failure outranks a failed check", run(o, n, "--out", tmp, "--must", "absent").returncode, 2)
+    for side, target in (("OLD", o), ("NEW", n)):
+        before = Path(target).read_bytes()
+        expect(f"--out onto {side}", run(o, n, "--out", target).returncode, 2)
+        if Path(target).read_bytes() != before:
+            raise SystemExit(f"version_diff contract: --out overwrote the {side} input")
 
 
 def help_text() -> None:

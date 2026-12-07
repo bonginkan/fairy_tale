@@ -408,6 +408,11 @@ def main():
         print("--declared に節の名前が無い：%s（空・空白・'#' だけの宣言は全部の節を覆うので受け付けない）"
               % "、".join(repr(d) for d in blank))
         return 2
+    if a.out and os.path.exists(a.out):
+        same = [n for n, p in (("OLD", a.old), ("NEW", a.new)) if os.path.exists(p) and os.path.samefile(a.out, p)]
+        if same:
+            print("--out が %s と同じファイルを指している：%s（書き出すと比べる版が消えるので止める）" % ("・".join(same), a.out))
+            return 2
     try:
         (old_sha, old_size), (new_sha, new_size) = file_id(a.old), file_id(a.new)
     except Exception as e:
