@@ -140,6 +140,16 @@ def declared_attribution(tmp: str) -> None:
     expect("removing a blank line is a change", run(o, n, "--declared", "# B").returncode, 3)
     o, n = pair(tmp, "retitle", "# §3 Hours\nopen\n# §4 Fees\nfree\n", "# §3 Opening hours\nopen\n# §4 Fees\nfree\n")
     expect("retitling a declared heading", run(o, n, "--declared", "§3").returncode, 0)
+    # A '#' line inside a fenced code block is code, not a heading.
+    for fence in ("```", "~~~", "````"):
+        inner = "```\n" if fence == "````" else ""
+        o, n = pair(tmp, "fence" + str(len(fence)) + fence[0].replace("`", "b").replace("~", "t"),
+                    f"# A\n{fence}\n{inner}# B\nx\n{fence}\n# C\ny\n",
+                    f"# A\n{fence}\n{inner}# B\nx2 rule\n{fence}\n# C\ny\n")
+        expect(f"edit under a '#' line in a {fence} fence, fence name declared", run(o, n, "--declared", "# B").returncode, 3)
+        expect(f"edit under a '#' line in a {fence} fence, real section declared", run(o, n, "--declared", "# A").returncode, 0)
+        expect(f"--must-in cannot be met by a code example ({fence})", run(o, n, "--must-in", "B::rule").returncode, 1)
+        expect(f"--must-in finds the text in its real section ({fence})", run(o, n, "--must-in", "A::rule").returncode, 0)
 
 
 def full_report(tmp: str) -> None:
@@ -163,6 +173,15 @@ def full_report(tmp: str) -> None:
     if "Traceback" in unwritable.stdout + unwritable.stderr:
         raise SystemExit("version_diff contract: --out failure printed a traceback")
     expect("--out failure outranks a failed check", run(o, n, "--out", tmp, "--must", "absent").returncode, 2)
+    # The report is renamed into place, so a link at the --out path (even one swapped in while rendering) is
+    # replaced and never written through.
+    other = Path(tmp, "elsewhere.md")
+    other.write_text("keep me\n", encoding="utf-8")
+    link = Path(tmp, "report-link.md")
+    os.symlink(other, link)
+    expect("--out onto a link to another file", run(o, n, "--out", str(link)).returncode, 0)
+    if other.read_text(encoding="utf-8") != "keep me\n" or link.is_symlink():
+        raise SystemExit("version_diff contract: --out wrote through a link instead of replacing it")
     for side, target in (("OLD", o), ("NEW", n)):
         before = Path(target).read_bytes()
         expect(f"--out onto {side}", run(o, n, "--out", target).returncode, 2)
@@ -221,6 +240,23 @@ def pptx_file(path: Path, body: str, url: str) -> str:
     return str(path)
 
 
+def hidden_deck(path: Path, body: str) -> str:
+    """Two slides; slide 1 is hidden and only slide 2's picture differs, so only --visual sees the change."""
+    import pptx
+    from pptx.util import Inches
+    from PIL import Image
+
+    png = path.with_suffix(".png")
+    Image.new("RGB", (60, 60), "white" if body == "before" else "black").save(png)
+    deck = pptx.Presentation()
+    for _ in range(2):
+        deck.slides.add_slide(deck.slide_layouts[6])
+    deck.slides[0]._element.set("show", "0")
+    deck.slides[1].shapes.add_picture(str(png), Inches(1), Inches(1))
+    deck.save(path)
+    return str(path)
+
+
 def xlsx_file(path: Path, body: str, url: str) -> str:
     import openpyxl
 
@@ -262,11 +298,17 @@ def office_and_pdf(tmp: str) -> None:
         edited = make(Path(tmp, f"edit_new.{ext}"), "edited body", a)
         visual = run(old, edited, "--visual", "--declared", section, "--declared", page)
         expect(f"{ext} --visual with the change declared", visual.returncode, 0)
-        if "見た目が変わったページ：p.1" not in visual.stdout:
+        if f"見た目が変わったページ：{page}" not in visual.stdout:
             raise SystemExit(f"version_diff contract: {ext} --visual did not see the edited page")
         if ext == "docx":
             expect(f"{ext} --visual with the page left undeclared",
                    run(old, edited, "--visual", "--declared", section).returncode, 3)
+    # A hidden slide is not rendered: the page that changed is the deck's slide 2, and is declared as such.
+    old, new = hidden_deck(Path(tmp, "hidden_old.pptx"), "before"), hidden_deck(Path(tmp, "hidden_new.pptx"), "after")
+    expect("pptx change on slide 2 behind a hidden slide 1, declared 2枚目",
+           run(old, new, "--visual", "--declared", "2枚目").returncode, 0)
+    expect("pptx change on slide 2 behind a hidden slide 1, declared 1枚目",
+           run(old, new, "--visual", "--declared", "1枚目").returncode, 3)
     white, black = pdf_file(Path(tmp, "white.pdf"), "white"), pdf_file(Path(tmp, "black.pdf"), "black")
     expect("pdf image-only change on an undeclared page", run(white, black, "--visual", "--declared", "p.9").returncode, 3)
     expect("pdf image-only change on a declared page", run(white, black, "--visual", "--declared", "p.1").returncode, 0)

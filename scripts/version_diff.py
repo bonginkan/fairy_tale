@@ -18,7 +18,7 @@ usage:
            ("§3" selects "# §3 Hours", not "# §30 Appendix" or "# Appendix (see §3)"); page ranges as "p.3-p.7"
   --declared: section the fixer claims to have changed. A change counts as declared only when every section it touches,
               in the old and in the new version, is declared; anything else is listed as 宣言外. With --visual, a page whose
-              image changed is declared only by its page label (p.N, or N枚目 for pptx)
+              image changed is declared only by its page label (p.N; N枚目 for pptx, counting hidden slides)
   --visual: render both versions and compare page images (pdftoppm; soffice for docx/pptx/xlsx)
 exit code: 0 = all checks passed (or none given), 1 = a check failed,
            2 = could not read a file, a SHA prefix did not match, an option was malformed, --visual could not compare,
@@ -230,11 +230,22 @@ def lines_pdf(path):
     return out
 
 
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
+
+
 def lines_text(path):
-    """(section, line) pairs; section = latest line that starts with '#'."""
-    out, sec = [], TOP
+    """(section, line) pairs; section = latest heading line ('#' to '######' followed by a space). Lines inside a
+    fenced code block (``` or ~~~) are never headings, so a '#' comment in a code example cannot open a section."""
+    out, sec, fence = [], TOP, None
     for l in open(path, encoding="utf-8", errors="replace").read().splitlines():
-        if l.lstrip().startswith("#"):
+        m = FENCE.match(l)
+        if fence:
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not l[m.end():].strip():
+                fence = None
+        elif m:
+            fence = m.group(1)
+        elif HEADING.match(l):
             sec = l
         out.append((sec, l))
     return out
@@ -354,6 +365,18 @@ def page_changed(pa, pb):
     return sum(hist[17:]) > 0
 
 
+def page_labels(path, count):
+    """The label of each rendered page: "p.N", or "N枚目" for slides. soffice does not export hidden slides, so
+    page i of a deck is the i-th visible slide, whose number is what the deck and the declaration use."""
+    if os.path.splitext(path)[1].lower() != ".pptx":
+        return ["p.%d" % (i + 1) for i in range(count)]
+    import pptx
+    shown = [n for n, sl in enumerate(pptx.Presentation(path).slides, 1) if sl._element.get("show") not in ("0", "false")]
+    if len(shown) != count:
+        raise RuntimeError("表示するスライド %d 枚と描いたページ %d 枚が合わない" % (len(shown), count))
+    return ["%d枚目" % n for n in shown]
+
+
 def visual_report(old_path, new_path):
     """(lines, ok, pages): which pages look different; ok is False when the comparison could not run; pages are
     (kind, page number) for each changed, added and removed page. Never raises."""
@@ -363,17 +386,16 @@ def visual_report(old_path, new_path):
     try:
         with tempfile.TemporaryDirectory(prefix="vdiff-") as tmp:
             po, pn = render_pages(old_path, tmp, "old"), render_pages(new_path, tmp, "new")
-            diffs = [i + 1 for i in range(min(len(po), len(pn))) if page_changed(po[i], pn[i])]
+            diffs = [i for i in range(min(len(po), len(pn))) if page_changed(po[i], pn[i])]
+            so, sn = page_labels(old_path, len(po)), page_labels(new_path, len(pn))
     except Exception as e:  # soffice, pdftoppm or Pillow missing, or the file does not render
         return ["見た目の比較に失敗：%s（soffice・pdftoppm・Pillow が要る）" % e], False, []
-    out = ["見た目が変わったページ：" + "、".join("p.%d" % n for n in diffs)] if diffs else []
-    pages = [("見た目が変わった", n) for n in diffs]
-    if len(pn) > len(po):
-        out.append("増えたページ：p.%d〜p.%d" % (len(po) + 1, len(pn)))
-        pages += [("増えたページ", n) for n in range(len(po) + 1, len(pn) + 1)]
-    if len(po) > len(pn):
-        out.append("消えたページ：p.%d〜p.%d" % (len(pn) + 1, len(po)))
-        pages += [("消えたページ", n) for n in range(len(pn) + 1, len(po) + 1)]
+    pages = [("見た目が変わった", sorted({so[i], sn[i]})) for i in diffs]
+    pages += [("増えたページ", [sn[i]]) for i in range(len(po), len(pn))]
+    pages += [("消えたページ", [so[i]]) for i in range(len(pn), len(po))]
+    titles = (("見た目が変わった", "見た目が変わったページ"), ("増えたページ", "増えたページ"), ("消えたページ", "消えたページ"))
+    out = ["%s：%s" % (t, "、".join(" / ".join(l) for kk, l in pages if kk == k))
+           for k, t in titles if any(kk == k for kk, _ in pages)]
     return (out or ["見た目の変化なし（%d ページ）" % len(pn)]), True, pages
 
 
@@ -408,6 +430,7 @@ def main():
         print("--declared に節の名前が無い：%s（空・空白・'#' だけの宣言は全部の節を覆うので受け付けない）"
               % "、".join(repr(d) for d in blank))
         return 2
+    out_path = os.path.join(os.path.realpath(os.path.dirname(a.out) or "."), os.path.basename(a.out)) if a.out else None
     if a.out and os.path.exists(a.out):
         same = [n for n, p in (("OLD", a.old), ("NEW", a.new)) if os.path.exists(p) and os.path.samefile(a.out, p)]
         if same:
@@ -464,10 +487,8 @@ def main():
             flag("増えた", (s,), t)
         for s, ns, t in shifted:
             flag("節が変わった", (s, ns), "%s（%s → %s）" % (t, s, ns))
-        slides = os.path.splitext(a.new)[1].lower() == ".pptx"
-        for kind, n in pages:  # a page image is declared only by its page label
-            if not any(covers(declared, p) for p in ["p.%d" % n] + (["%d枚目" % n] if slides else [])):
-                outside.append(("見た目", "p.%d" % n, kind))
+        for kind, labels in pages:  # a page image is declared only by its page label, in the old and the new version
+            flag("見た目", labels, kind)
 
     def render(limit, full):
         out = ["OLD: %s  sha256=%s  %d バイト" % (os.path.basename(a.old), old_sha[:16], old_size),
@@ -496,13 +517,19 @@ def main():
 
     print("\n".join(render(a.max_lines, False)))
     if a.out:
-        try:
-            with open(a.out, "w", encoding="utf-8") as f:
+        tmp = None
+        try:  # a rename replaces the directory entry and never writes through a link swapped in while rendering
+            fd, tmp = tempfile.mkstemp(prefix=".vdiff-", dir=os.path.dirname(out_path))
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write("\n".join(render(0, True)) + "\n")
+            os.replace(tmp, out_path)
+            tmp = None
         except OSError as e:
+            if tmp:
+                os.unlink(tmp)
             print("\n全文を書き出せなかった：%s（%s）。添付する全文が無いので止める" % (a.out, e.strerror or e))
             return 2
-        print("\n全文を書き出した：%s" % os.path.abspath(a.out))
+        print("\n全文を書き出した：%s" % out_path)
     if not visual_ok:
         print("見た目の比較ができなかったので止める（--visual を求められた版は、比較できるまで通さない）")
         return 2

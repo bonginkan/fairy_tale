@@ -56,7 +56,8 @@ sign-off, and the floor do not change.
   --declared`, and attaches the full diff written with `--out`, which keeps
   long lines whole (a report that cannot be written exits 2). A section is
   named by the label that opens its heading as a whole token (`# A` does not
-  cover `# AB`; an empty label is refused with exit 2). A change counts as
+  cover `# AB`; an empty label is refused with exit 2; a `#` line inside a
+  fenced code block is code, not a heading). A change counts as
   declared only when every section it touches, in the old and the new
   version, is declared, so renaming an undeclared heading or moving lines
   out of an undeclared section is caught; indentation, spacing and blank
@@ -72,7 +73,7 @@ sign-off, and the floor do not change.
   PowerPoint, Excel and PDF files are also compared page by page with
   `--visual`, which needs soffice, pdftoppm and Pillow. A page whose image
   changed must itself be declared (`p.3`, a range `p.3-p.7`, or `3枚目` for
-  slides); when the pages cannot be compared the tool exits 2 and the
+  slides, numbered as in the deck with hidden slides counted); when the pages cannot be compared the tool exits 2 and the
   version does not pass. The text comparison reads body text, tables,
   headers and footers, text boxes, comments, link targets and images in
   Word; text, tables, notes, link targets and images in PowerPoint; cell
