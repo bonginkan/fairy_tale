@@ -150,6 +150,19 @@ def declared_attribution(tmp: str) -> None:
         expect(f"edit under a '#' line in a {fence} fence, real section declared", run(o, n, "--declared", "# A").returncode, 0)
         expect(f"--must-in cannot be met by a code example ({fence})", run(o, n, "--must-in", "B::rule").returncode, 1)
         expect(f"--must-in finds the text in its real section ({fence})", run(o, n, "--must-in", "A::rule").returncode, 0)
+    # The same holds for a fence opened inside a list item or a quote.
+    cases = (
+        ("list", "- ```\n  # B\n  {x}\n  ```\n"),
+        ("list-indented", "- step\n  ```\n  # B\n  {x}\n  ```\n"),
+        ("ordered", "1. ```\n   # B\n   {x}\n   ```\n"),
+        ("quote", "> ```\n> # B\n> {x}\n> ```\n"),
+    )
+    for name, block in cases:
+        o, n = pair(tmp, "fence-" + name, "# A\n" + block.format(x="x") + "# C\ny\n",
+                    "# A\n" + block.format(x="x2 rule") + "# C\ny\n")
+        expect(f"edit after '# B' in a {name} fence, B declared", run(o, n, "--declared", "B").returncode, 3)
+        expect(f"edit after '# B' in a {name} fence, A declared", run(o, n, "--declared", "A").returncode, 0)
+        expect(f"--must-in cannot be met inside a {name} fence", run(o, n, "--must-in", "B::rule").returncode, 1)
 
 
 def full_report(tmp: str) -> None:
@@ -182,6 +195,25 @@ def full_report(tmp: str) -> None:
     expect("--out onto a link to another file", run(o, n, "--out", str(link)).returncode, 0)
     if other.read_text(encoding="utf-8") != "keep me\n" or link.is_symlink():
         raise SystemExit("version_diff contract: --out wrote through a link instead of replacing it")
+    # The target becomes a link to OLD while the report is being built: refused at write time, OLD intact.
+    spec = importlib.util.spec_from_file_location("version_diff_race", TOOL)
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    swapped, before, real_diff = Path(tmp, "swapped.md"), Path(o).read_bytes(), tool.diff
+
+    def diff_then_swap(*args):
+        os.symlink(o, swapped)
+        return real_diff(*args)
+
+    tool.diff, argv = diff_then_swap, sys.argv
+    sys.argv = ["version_diff.py", o, n, "--out", str(swapped)]
+    try:
+        code = tool.main()
+    finally:
+        sys.argv, tool.diff = argv, real_diff
+    expect("--out swapped to a link to OLD while rendering", code, 2)
+    if Path(o).read_bytes() != before:
+        raise SystemExit("version_diff contract: --out swapped mid-run overwrote OLD")
     for side, target in (("OLD", o), ("NEW", n)):
         before = Path(target).read_bytes()
         expect(f"--out onto {side}", run(o, n, "--out", target).returncode, 2)

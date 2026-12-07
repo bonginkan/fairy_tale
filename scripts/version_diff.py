@@ -230,18 +230,21 @@ def lines_pdf(path):
     return out
 
 
-FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+CONTAINER = re.compile(r"^(?:[ \t]*(?:>|[-*+]|\d{1,9}[.)])(?=[ \t]|$))*[ \t]*")  # quote and list-item markers
+FENCE = re.compile(r"(`{3,}|~{3,})")
 HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
 
 
 def lines_text(path):
     """(section, line) pairs; section = latest heading line ('#' to '######' followed by a space). Lines inside a
-    fenced code block (``` or ~~~) are never headings, so a '#' comment in a code example cannot open a section."""
+    fenced code block (``` or ~~~, also one opened inside a list item or a quote) are never headings, so a '#'
+    comment in a code example cannot open a section."""
     out, sec, fence = [], TOP, None
     for l in open(path, encoding="utf-8", errors="replace").read().splitlines():
-        m = FENCE.match(l)
+        body = l[CONTAINER.match(l).end():]
+        m = FENCE.match(body)
         if fence:
-            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not l[m.end():].strip():
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not body[m.end():].strip():
                 fence = None
         elif m:
             fence = m.group(1)
@@ -518,6 +521,9 @@ def main():
     print("\n".join(render(a.max_lines, False)))
     if a.out:
         tmp = None
+        if os.path.exists(out_path) and any(os.path.samefile(out_path, p) for p in (a.old, a.new) if os.path.exists(p)):
+            print("\n--out が比べる版と同じファイルを指すように変わった：%s（書き出すと比べる版が消えるので止める）" % a.out)
+            return 2
         try:  # a rename replaces the directory entry and never writes through a link swapped in while rendering
             fd, tmp = tempfile.mkstemp(prefix=".vdiff-", dir=os.path.dirname(out_path))
             with os.fdopen(fd, "w", encoding="utf-8") as f:
