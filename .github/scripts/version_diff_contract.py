@@ -55,6 +55,27 @@ def main() -> int:
             raise SystemExit("version_diff contract: outside change not listed")
         expect("failed check outranks outside change", run(o, n, "--declared", "# A", "--must", "gamma").returncode, 1)
         expect("unreadable file", run(o, str(Path(tmp, "missing.md"))).returncode, 2)
+
+        # Section-bound checks: the phrase counts only under the named heading.
+        sec_old, sec_new = Path(tmp, "sec_old.md"), Path(tmp, "sec_new.md")
+        sec_old.write_text("# §3 Hours\nopen nine to five\n# Appendix\nnotes\n", encoding="utf-8")
+        sec_new.write_text("# §3 Hours\nopen nine to five\n# Appendix\nafter-hours transfer\n", encoding="utf-8")
+        so, sn = str(sec_old), str(sec_new)
+        expect("whole-text must sees the appendix", run(so, sn, "--must", "after-hours transfer").returncode, 0)
+        expect("must-in fails when the phrase is only in the appendix",
+               run(so, sn, "--must-in", "§3::after-hours transfer").returncode, 1)
+        expect("must-in passes in the named section", run(so, sn, "--must-in", "§3::nine to five").returncode, 0)
+        expect("must-in fails for a missing section", run(so, sn, "--must-in", "§9::nine").returncode, 1)
+        expect("must-not-in fails when the phrase stays in the section",
+               run(so, sn, "--must-not-in", "Appendix::after-hours").returncode, 1)
+        expect("malformed must-in", run(so, sn, "--must-in", "no separator").returncode, 2)
+
+        # A requested visual comparison that cannot run must not pass.
+        expect("visual on an unsupported format", run(o, n, "--visual").returncode, 2)
+        bad_old, bad_new = Path(tmp, "bad_old.pdf"), Path(tmp, "bad_new.pdf")
+        bad_old.write_bytes(b"not a pdf")
+        bad_new.write_bytes(b"still not a pdf")
+        expect("visual on files that do not render", run(str(bad_old), str(bad_new), "--visual").returncode, 2)
     print("version_diff contract: ok")
     return 0
 

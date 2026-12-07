@@ -56,16 +56,22 @@ sign-off, and the floor do not change.
   --declared`, and attaches the full diff written with `--out`. The reviewer
   treats a pasted diff as a reference only and regenerates it: the old
   version is pinned with `--old-sha` to the SHA-256 of the signed-off
-  version, and a mismatch stops the review. Each change the tool lists as
+  version, and a mismatch stops the review. In the first fix round, when
+  nothing is signed off yet, the old version is the exact file handed over
+  for review, pinned to the SHA-256 the reviewer recorded on receipt; a
+  draft swapped after receipt fails that pin. Each change the tool lists as
   outside the declaration is checked one by one; a version with an
   unexplained change outside the declaration does not pass. Word,
   PowerPoint, Excel and PDF files are also compared page by page with
-  `--visual`.
+  `--visual`, which needs soffice, pdftoppm and Pillow; when the pages
+  cannot be compared the tool exits 2 and the version does not pass.
 - **Each blocker carries a one-line pass test.** The reviewer attaches to
   every blocker a check a machine can run (for example "§3 contains the
   after-hours transfer sentence", "the old Owner paragraph is absent").
-  Before handing over, the implementer runs these checks with `--must` /
-  `--must-not`, and a version with a failing check is not handed over. The
+  `--must` / `--must-not` search the whole text; a check tied to a section
+  uses `--must-in "§3::sentence"` / `--must-not-in`, which look only under
+  headings containing that name. Before handing over, the implementer runs
+  these checks, and a version with a failing check is not handed over. The
   reviewer writes the test, so the implementer's judgement does not enter it.
 
 **Sanctioned warps.** Each names the check it skips and what still catches the

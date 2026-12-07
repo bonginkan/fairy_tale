@@ -223,7 +223,8 @@ def render_pages(path, tmp, tag):
     os.makedirs(d)
     pdf = path
     if os.path.splitext(path)[1].lower() != ".pdf":
-        r = subprocess.run(["/opt/homebrew/bin/soffice", "-env:UserInstallation=file://" + os.path.join(tmp, "lo"),
+        soffice = shutil.which("soffice") or "/opt/homebrew/bin/soffice"
+        r = subprocess.run([soffice, "-env:UserInstallation=file://" + os.path.join(tmp, "lo"),
                             "--headless", "--convert-to", "pdf", "--outdir", d, path],
                            capture_output=True, text=True, timeout=300)
         pdf = os.path.join(d, os.path.splitext(os.path.basename(path))[0] + ".pdf")
@@ -248,22 +249,22 @@ def page_changed(pa, pb):
 
 
 def visual_report(old_path, new_path):
-    """Lines describing which pages look different; never raises."""
+    """(lines, ok) describing which pages look different; ok is False when the comparison could not run. Never raises."""
     ok = (".pdf", ".docx", ".pptx", ".xlsx")
     if not all(os.path.splitext(x)[1].lower() in ok for x in (old_path, new_path)):
-        return ["見た目の比較は pdf・docx・pptx・xlsx だけ対応"]
+        return ["見た目の比較は pdf・docx・pptx・xlsx だけ対応（比較できなかった）"], False
     try:
         with tempfile.TemporaryDirectory(prefix="vdiff-") as tmp:
             po, pn = render_pages(old_path, tmp, "old"), render_pages(new_path, tmp, "new")
             diffs = ["p.%d" % (i + 1) for i in range(min(len(po), len(pn))) if page_changed(po[i], pn[i])]
-    except Exception as e:  # rendering is best effort
-        return ["見た目の比較に失敗：%s" % e]
+    except Exception as e:  # soffice, pdftoppm or Pillow missing, or the file does not render
+        return ["見た目の比較に失敗：%s（soffice・pdftoppm・Pillow が要る）" % e], False
     out = ["見た目が変わったページ：" + "、".join(diffs)] if diffs else []
     if len(pn) > len(po):
         out.append("増えたページ：p.%d〜p.%d" % (len(po) + 1, len(pn)))
     if len(po) > len(pn):
         out.append("消えたページ：p.%d〜p.%d" % (len(pn) + 1, len(po)))
-    return out or ["見た目の変化なし（%d ページ）" % len(pn)]
+    return (out or ["見た目の変化なし（%d ページ）" % len(pn)]), True
 
 
 def sha_prefix(v):
@@ -278,6 +279,10 @@ def main():
     ap.add_argument("new")
     ap.add_argument("--must", action="append", default=[], help="text the new version must contain")
     ap.add_argument("--must-not", action="append", default=[], help="text the new version must not contain")
+    ap.add_argument("--must-in", action="append", default=[], metavar="SECTION::TEXT",
+                    help="TEXT must appear in a section whose heading contains SECTION")
+    ap.add_argument("--must-not-in", action="append", default=[], metavar="SECTION::TEXT",
+                    help="TEXT must not appear in any section whose heading contains SECTION")
     ap.add_argument("--max-lines", type=int, default=0, help="lines to show per section on the console (0 = all)")
     ap.add_argument("--out", help="write the complete report to this file")
     ap.add_argument("--old-sha", type=sha_prefix, help="SHA-256 prefix OLD must start with")
@@ -304,6 +309,20 @@ def main():
     body = norm("\n".join(t for _, t in new))
     fails = ["「%s」が無い" % t for t in a.must if norm(t) not in body]
     fails += ["「%s」が残っている" % t for t in a.must_not if norm(t) in body]
+    for spec, want in [(x, True) for x in a.must_in] + [(x, False) for x in a.must_not_in]:
+        sec, sep, text = spec.partition("::")
+        if not sep or not sec.strip() or not text.strip():
+            print("--must-in / --must-not-in は「節::文言」の形で：%s" % spec)
+            return 2
+        lines = [t for s, t in new if norm(sec) in s]
+        if not lines:
+            fails.append("節「%s」が無い" % sec)
+            continue
+        hit = norm(text) in norm("\n".join(lines))
+        if want and not hit:
+            fails.append("節「%s」に「%s」が無い" % (sec, text))
+        if not want and hit:
+            fails.append("節「%s」に「%s」が残っている" % (sec, text))
     declared = [norm(t) for t in a.declared]
     outside = []  # (kind, section, line) not covered by --declared
     if declared:
@@ -311,7 +330,7 @@ def main():
                             ("変わった", [(sb, "%s → %s" % (ta, tb)) for (_, ta), (sb, tb) in changed]),
                             ("増えた", added)):
             outside += [(kind, s, t) for s, t in items if not any(d in s for d in declared)]
-    visual = visual_report(a.old, a.new) if a.visual else []
+    visual, visual_ok = visual_report(a.old, a.new) if a.visual else ([], True)
 
     def render(limit):
         out = ["OLD: %s  sha256=%s  %d バイト" % (os.path.basename(a.old), old_sha[:16], old_size),
@@ -331,9 +350,10 @@ def main():
         if declared:
             out.append("\n宣言外の変更（%d 件）" % len(outside))
             out += ["- [%s] %s：%s" % (k, s, clip(t, 200)) for k, s, t in outside]
-        if a.must or a.must_not:
+        checks = len(a.must) + len(a.must_not) + len(a.must_in) + len(a.must_not_in)
+        if checks:
             out.append("\n合否の確かめ（reviewer の物差し）：%d 件中 %s" % (
-                len(a.must) + len(a.must_not), "全部通った" if not fails else "%d 件落ちた" % len(fails)))
+                checks, "全部通った" if not fails else "%d 件落ちた" % len(fails)))
             out += ["- 落ちた：" + f for f in fails]
         return out
 
@@ -342,6 +362,9 @@ def main():
         with open(a.out, "w", encoding="utf-8") as f:
             f.write("\n".join(render(0)) + "\n")
         print("\n全文を書き出した：%s" % os.path.abspath(a.out))
+    if not visual_ok:
+        print("見た目の比較ができなかったので止める（--visual を求められた版は、比較できるまで通さない）")
+        return 2
     return 1 if fails else 3 if outside else 0
 
 
