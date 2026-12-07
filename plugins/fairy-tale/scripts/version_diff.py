@@ -230,8 +230,10 @@ def lines_pdf(path):
     return out
 
 
-CONTAINER = re.compile(r"^(?:[ \t]*(?:>|[-*+]|\d{1,9}[.)])(?=[ \t]|$))*[ \t]*")  # quote and list-item markers
+CONTAINER = re.compile(r"^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)))*[ \t]*")  # quote and list-item markers
+QUOTES = re.compile(r"^(?:[ \t]*>)*")
 FENCE = re.compile(r"(`{3,}|~{3,})")
+CLOSE = re.compile(r"^[ \t]*(`{3,}|~{3,})[ \t]*$")
 HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
 
 
@@ -239,15 +241,18 @@ def lines_text(path):
     """(section, line) pairs; section = latest heading line ('#' to '######' followed by a space). Lines inside a
     fenced code block (``` or ~~~, also one opened inside a list item or a quote) are never headings, so a '#'
     comment in a code example cannot open a section."""
-    out, sec, fence = [], TOP, None
+    out, sec, fence, depth = [], TOP, None, 0
     for l in open(path, encoding="utf-8", errors="replace").read().splitlines():
-        body = l[CONTAINER.match(l).end():]
-        m = FENCE.match(body)
-        if fence:
-            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not body[m.end():].strip():
+        if fence:  # only a bare fence at the opener's quote depth closes it; "- ```" or "> ```" inside is code
+            q = QUOTES.match(l)
+            m = CLOSE.match(l[q.end():])
+            if q.group().count(">") == depth and m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
                 fence = None
-        elif m:
-            fence = m.group(1)
+            out.append((sec, l))
+            continue
+        m = FENCE.match(l[CONTAINER.match(l).end():])
+        if m:
+            fence, depth = m.group(1), QUOTES.match(l).group().count(">")
         elif HEADING.match(l):
             sec = l
         out.append((sec, l))

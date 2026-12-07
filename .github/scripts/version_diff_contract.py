@@ -156,6 +156,10 @@ def declared_attribution(tmp: str) -> None:
         ("list-indented", "- step\n  ```\n  # B\n  {x}\n  ```\n"),
         ("ordered", "1. ```\n   # B\n   {x}\n   ```\n"),
         ("quote", "> ```\n> # B\n> {x}\n> ```\n"),
+        # A list or quote marker in front of a fence inside a plain code block is code, not the closing fence.
+        ("code-with-list-fence", "```\n- ```\n# B\n{x}\n```\n"),
+        ("code-with-quote-fence", "```\n> ```\n# B\n{x}\n```\n"),
+        ("quote-with-bare-fence", "> ```\n> - ```\n> # B\n> {x}\n> ```\n"),
     )
     for name, block in cases:
         o, n = pair(tmp, "fence-" + name, "# A\n" + block.format(x="x") + "# C\ny\n",
