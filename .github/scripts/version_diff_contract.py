@@ -114,6 +114,7 @@ def main() -> int:
         office_formatting(tmp)
         xlsx_review_cases(tmp)
         second_review_cases(tmp)
+        third_review_cases(tmp)
     package_gate()
     print("version_diff contract: ok")
     return 0
@@ -544,6 +545,89 @@ def second_review_cases(tmp: str) -> None:
     moved = run(still, deck("r2_table.pptx", table_shift=1), "--declared", "2枚目")
     if moved.returncode != 3 or "宣言外の変更（1 件）" not in moved.stdout:
         raise SystemExit("version_diff contract: a moved table must be one undeclared change")
+
+
+def third_review_cases(tmp: str) -> None:
+    """Round-three findings: diagonal direction, gradient angle, sheet titles containing "!", row and column labels
+    declared as printed, page ranges in xlsx, and the cell of a table run in Word and PowerPoint."""
+    try:
+        import docx
+        import openpyxl
+        import pptx
+        from docx.enum.text import WD_COLOR_INDEX
+        from openpyxl.formatting.rule import Rule
+        from openpyxl.styles import Border, GradientFill, Side
+        from openpyxl.styles.differential import DifferentialStyle
+        from pptx.dml.color import RGBColor
+        from pptx.util import Inches
+    except ImportError:
+        if os.environ.get("VERSION_DIFF_REQUIRE_RENDERERS") == "1":
+            raise SystemExit("version_diff contract: third review cases required but a reader library is missing")
+        print("version_diff contract: third review cases skipped (missing: openpyxl, python-docx or python-pptx)")
+        return
+
+    def book(name: str, a1=1, diag="up", degree=0, appendix=0, row7=None) -> str:
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Data"
+        ws["A1"] = a1
+        ws["C1"].border = Border(diagonal=Side(style="thin"), diagonalUp=diag == "up", diagonalDown=diag == "down")
+        ws.conditional_formatting.add("C1", Rule(type="cellIs", operator="greaterThan", formula=["1"], dxf=DifferentialStyle(
+            fill=GradientFill(degree=degree, stop=("FF0000", "00FF00")))))
+        if row7:
+            ws.row_dimensions[7].height = row7
+        wb.create_sheet("Data!Appendix")["A1"] = appendix
+        path = Path(tmp, name)
+        wb.save(path)
+        return str(path)
+
+    base = book("r3_base.xlsx")
+    expect("declared cell only", run(base, book("r3_a1.xlsx", a1=2), "--declared", "Data!A1").returncode, 0)
+    expect("diagonal direction of an undeclared cell", run(base, book("r3_diag.xlsx", a1=2, diag="down"),
+                                                           "--declared", "Data!A1").returncode, 3)
+    expect("gradient angle in a conditional format", run(base, book("r3_deg.xlsx", a1=2, degree=90),
+                                                         "--declared", "Data!A1").returncode, 3)
+    other = book("r3_app.xlsx", appendix=5)
+    expect("sheet title with ! is another sheet", run(base, other, "--declared", "Data").returncode, 3)
+    expect("sheet title with ! declared", run(base, other, "--declared", "Data!Appendix").returncode, 0)
+    expect("row label declared as printed", run(base, book("r3_row.xlsx", row7=30), "--declared", "Data!行7").returncode, 0)
+    spec = importlib.util.spec_from_file_location("version_diff_under_test", TOOL)
+    vd = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(vd)
+    vd.EXACT_SHEETS[:] = ["data!appendix", "data"]
+    if not (vd.covers(["p.1-p.2"], "p.1") and vd.covers(["Data!列B:D"], "Data!列B:D")):
+        raise SystemExit("version_diff contract: page ranges and printed column labels must be declarable in xlsx")
+
+    def doc(name: str, mark=None) -> str:
+        d = docx.Document()
+        table = d.add_table(rows=1, cols=2)
+        for ci in range(2):
+            r = table.cell(0, ci).paragraphs[0].add_run("same")
+            if mark == ci:
+                r.font.highlight_color = WD_COLOR_INDEX.YELLOW
+        path = Path(tmp, name)
+        d.save(path)
+        return str(path)
+
+    out = run(doc("r3_d0.docx"), doc("r3_d1.docx", mark=1)).stdout
+    if "[表1 行1 列2 書式]" not in out:
+        raise SystemExit("version_diff contract: a Word table run must name its cell")
+
+    def deck(name: str, red=None) -> str:
+        p = pptx.Presentation()
+        table = p.slides.add_slide(p.slide_layouts[6]).shapes.add_table(1, 2, Inches(1), Inches(1), Inches(4), Inches(1))
+        for ci in range(2):
+            r = table.table.cell(0, ci).text_frame.paragraphs[0].add_run()
+            r.text = "same"
+            if red == ci:
+                r.font.color.rgb = RGBColor(255, 0, 0)
+        path = Path(tmp, name)
+        p.save(path)
+        return str(path)
+
+    out = run(deck("r3_p0.pptx"), deck("r3_p1.pptx", red=1)).stdout
+    if "行1 列2 書式]" not in out:
+        raise SystemExit("version_diff contract: a PowerPoint table run must name its cell")
 
 
 def office_and_pdf(tmp: str) -> None:
