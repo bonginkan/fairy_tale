@@ -119,6 +119,7 @@ def main() -> int:
         fourth_review_cases(tmp)
         fifth_review_cases(tmp)
         sixth_review_cases(tmp)
+        seventh_review_cases(tmp)
     package_gate()
     print("version_diff contract: ok")
     return 0
@@ -799,6 +800,47 @@ def sixth_review_cases(tmp: str) -> None:
     expect("two-space sheet edited and declared", run(base, two, "--declared", "Data  Q").returncode, 0)
     expect("two-space cell edited and declared", run(base, two, "--declared", "Data  Q!A1").returncode, 0)
 
+
+
+def seventh_review_cases(tmp: str) -> None:
+    """Round-seven findings: an exact sheet and reference win over a normalized title, and "！" still separates a
+    sheet from its reference."""
+    try:
+        import openpyxl
+    except ImportError:
+        if os.environ.get("VERSION_DIFF_REQUIRE_RENDERERS") == "1":
+            raise SystemExit("version_diff contract: seventh review cases required but openpyxl is missing")
+        print("version_diff contract: seventh review cases skipped (missing: openpyxl)")
+        return
+
+    def book(name: str, data=1, wide=1) -> str:
+        wb = openpyxl.Workbook()
+        wb.active.title = "Data"
+        wb.active["A1"] = data
+        wb.create_sheet("Data！A1")["A1"] = wide
+        path = Path(tmp, name)
+        wb.save(path)
+        return str(path)
+
+    base, data, wide = book("r7_base.xlsx"), book("r7_data.xlsx", data=2), book("r7_wide.xlsx", wide=2)
+    expect("Data A1 edited, Data!A1 declared", run(base, data, "--declared", "Data!A1").returncode, 0)
+    expect("full-width sheet edited, Data!A1 declared", run(base, wide, "--declared", "Data!A1").returncode, 3)
+    expect("full-width sheet edited and declared by its printed name",
+           run(base, wide, "--declared", "'Data！A1'").returncode, 0)
+    expect("Data A1 edited, full-width sheet declared", run(base, data, "--declared", "'Data！A1'").returncode, 3)
+
+    def plain(name: str, value) -> str:
+        wb = openpyxl.Workbook()
+        wb.active.title = "Data"
+        wb.active["A1"] = value
+        path = Path(tmp, name)
+        wb.save(path)
+        return str(path)
+
+    old, new = plain("r7_plain_old.xlsx", 1), plain("r7_plain_new.xlsx", 2)
+    expect("Data A1 edited, Data！Ａ１ declared", run(old, new, "--declared", "Data！Ａ１").returncode, 0)
+    expect("Data A1 edited, Data!Ａ１ declared", run(old, new, "--declared", "Data!Ａ１").returncode, 0)
+    expect("Data A1 edited, Data！B1 declared", run(old, new, "--declared", "Data！B1").returncode, 3)
 
 def office_and_pdf(tmp: str) -> None:
     """Ledger 3: link targets, visual changes on undeclared pages, and Office --visual that actually renders."""

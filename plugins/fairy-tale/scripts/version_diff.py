@@ -109,9 +109,9 @@ SECTION_SHEET = {}  # xlsx: section → (printed sheet name, cell/row/column ref
 
 
 def sheet_name(title):
-    """The sheet name as sections print it: quoted like Excel ('Data!A1') when the title contains "!", starts with a
-    quote or reads like a page label, so a section never means two things."""
-    if "!" in title or title.startswith("'") or re.fullmatch(r"p\.\d+", norm(title)) or PAGE_RANGE.fullmatch(norm(title)):
+    """The sheet name as sections print it: quoted like Excel ('Data!A1') when the title contains "!" or "！", starts
+    with a quote or reads like a page label, so a section never means two things."""
+    if "!" in norm(title) or norm(title).startswith("'") or re.fullmatch(r"p\.\d+", norm(title)) or PAGE_RANGE.fullmatch(norm(title)):
         return "'%s'" % title.replace("'", "''")
     return title
 
@@ -120,10 +120,12 @@ def is_ref(ref):
     return cell_range(ref) is not None or re.fullmatch(r"行\d+|列[A-Za-z]+(:[A-Za-z]+)?", ref) is not None
 
 
-def one_sheet(text, names):
-    """The name that equals text exactly; otherwise the only name equal to it once normalized; otherwise None, so
-    titles that differ only in spacing or character forms are never taken for one another."""
-    if text in names:
+def one_sheet(text, names, exact):
+    """With exact, the name equal to text; otherwise the only name equal to it once normalized; else None, so titles
+    that differ only in spacing or character forms are never taken for one another."""
+    if exact:
+        if text not in names:
+            return None
         return names[text] if isinstance(names, dict) else text
     loose = [k for k in names if norm(k) == norm(text)]
     if len(loose) != 1:
@@ -133,20 +135,24 @@ def one_sheet(text, names):
 
 def xlsx_label(label):
     """(printed sheet name, reference or None) a --declared label names in a workbook, or None. A printed sheet name
-    declares the sheet; "sheet!ref" declares cells, a row or a column; an unquoted title containing "!" declares
-    that sheet when it does not read as a reference of another sheet."""
-    t = one_sheet(label, EXACT_SHEETS)
-    if t is not None:
-        return t, None
-    for i in [i for i, ch in enumerate(label) if ch == "!"][::-1]:
-        ref = norm(label[i + 1:])
-        t = one_sheet(label[:i], EXACT_SHEETS) if is_ref(ref) else None
+    declares the sheet; "sheet!ref" (or "sheet！ref") declares cells, a row or a column; an unquoted title containing
+    "!" declares that sheet when it does not read as a reference of another sheet. Exact names are tried before
+    normalized ones, so a normalized match never wins over an exact one."""
+    page = re.fullmatch(r"p\.\d+", norm(label)) or PAGE_RANGE.fullmatch(norm(label))
+    seps = [i for i, ch in enumerate(label) if ch in "!！"][::-1]
+    for exact in (True, False):
+        t = one_sheet(label, EXACT_SHEETS, exact)
         if t is not None:
-            return t, ref
-    if re.fullmatch(r"p\.\d+", norm(label)) or PAGE_RANGE.fullmatch(norm(label)):  # page labels mean pages
-        return None
-    t = one_sheet(label, RAW_SHEETS)
-    return (t, None) if t is not None else None
+            return t, None
+        for i in seps:
+            ref = norm(label[i + 1:])
+            t = one_sheet(label[:i], EXACT_SHEETS, exact) if is_ref(ref) else None
+            if t is not None:
+                return t, ref
+        t = None if page else one_sheet(label, RAW_SHEETS, exact)  # page labels mean pages
+        if t is not None:
+            return t, None
+    return None
 
 
 def covers(labels, section):
