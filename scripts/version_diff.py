@@ -99,19 +99,26 @@ def covers_cells(label, section):
     c1, r1, c2, r2 = box
     if sref.startswith("行") and sref[1:].isdigit():
         return r1 <= int(sref[1:]) <= r2
-    if sref.startswith("列") and sref[1:].isalpha():
-        return c1 <= column_index(sref[1:]) <= c2
+    if sref.startswith("列") and all(x.isalpha() for x in sref[1:].split(":")):  # every column of the span
+        return all(c1 <= column_index(x) <= c2 for x in sref[1:].split(":"))
     one = cell_range(sref)
     return one is not None and c1 <= one[0] <= c2 and r1 <= one[1] <= r2
 
 
+EXACT_SHEETS = []  # set by main for xlsx: a label without "!" names a whole sheet, matched exactly
+
+
 def covers(labels, section):
     """True when one of the labels selects the section; "p.3-p.7" selects the pages p.3 to p.7; "sheet!E5:F9" selects
-    the cells inside the range."""
+    the cells inside the range; in xlsx a sheet title selects that sheet only."""
     page = re.fullmatch(r"p\.(\d+)", section)
     for label in labels:
         if "!" in label and "!" in section and covers_cells(norm(label), section):
             return True
+        if EXACT_SHEETS:
+            if "!" not in label and norm(section.partition("!")[0]) == norm(label):
+                return True
+            continue
         m = PAGE_RANGE.fullmatch(norm(label))
         if m:
             if page and int(m.group(1)) <= int(page.group(1)) <= int(m.group(2)):
@@ -155,7 +162,9 @@ def run_format(font, highlight=None):
         parts.append("字の色=%s" % (str(value),))
     for name, on in (("太字", font.bold), ("斜体", font.italic), ("下線", font.underline),
                      ("取消線", getattr(font, "strike", None))):
-        if on:
+        if on is False:  # set off explicitly, against a style that turns it on
+            parts.append("%s=なし" % name)
+        elif on:
             parts.append(name if on is True else "%s=%s" % (name, on))
     if font.size is not None:
         parts.append("大きさ=%g" % font.size.pt)
@@ -199,6 +208,12 @@ def lines_docx(path):
                     if not cells or cells[-1] != c.text:  # merged cells repeat their text
                         cells.append(c.text)
                 tables.append((sec, "[表%d 行%d] %s" % (tn, ri, " | ".join(cells))))
+                seen = set()
+                for c in row.cells:
+                    if id(c._tc) in seen:  # a merged cell is returned once per grid column
+                        continue
+                    seen.add(id(c._tc))
+                    tables += [(sec, "[表%d 行%d %s" % (tn, ri, l[1:])) for cp in c.paragraphs for l in docx_format(cp)]
                 tables += [(sec, "[表%d 行%d リンク] %s" % (tn, ri, l)) for l in docx_links(row._tr, d.part)]
             tn += 1
     out += tables
@@ -255,7 +270,9 @@ def pptx_links(sh):
 
 def pptx_shapes(shapes, si, out):
     for sh in shapes:
-        if sh.shape_type == 6:  # group: recurse
+        if sh.shape_type == 6:  # group: its own position, then the members in the group's coordinates
+            out.append(("%d枚目" % si, "[%d枚目 図形] %s 位置=%s,%s,%s,%s 回転=%s グループ" % (
+                si, sh.name, sh.left, sh.top, sh.width, sh.height, getattr(sh, "rotation", 0))))
             pptx_shapes(sh.shapes, si, out)
             continue
         if sh.has_text_frame:
@@ -269,21 +286,22 @@ def pptx_shapes(shapes, si, out):
         except Exception:  # noqa: BLE001  (shapes without a fill: pictures, connectors, graphic frames)
             pass
         out.append(("%d枚目" % si, "[%d枚目 図形] %s 位置=%s 回転=%s%s" % (si, sh.name, pos, getattr(sh, "rotation", 0), fill)))
-        if sh.has_text_frame:
-            for para in sh.text_frame.paragraphs:
+        frames = [sh.text_frame] if sh.has_text_frame else []
+        if getattr(sh, "has_table", False) and sh.has_table:
+            for row in sh.table.rows:
+                out.append(("%d枚目" % si, "[%d枚目 表] %s" % (si, " | ".join(c.text for c in row.cells))))
+            frames += [c.text_frame for row in sh.table.rows for c in row.cells]
+        for tf in frames:
+            for para in tf.paragraphs:
                 for r in para.runs:
                     fmt = run_format(r.font)
                     if fmt and r.text.strip():
                         out.append(("%d枚目" % si, "[%d枚目 書式] 「%s」 %s" % (si, clip(r.text, 60), " ".join(fmt))))
-        if getattr(sh, "has_table", False) and sh.has_table:
-            out.append(("%d枚目" % si, "[%d枚目 表位置] %s" % (si, pos)))
-            for row in sh.table.rows:
-                out.append(("%d枚目" % si, "[%d枚目 表] %s" % (si, " | ".join(c.text for c in row.cells))))
         if sh.shape_type == 13 or sh.__class__.__name__ in ("Picture", "PlaceholderPicture"):
             try:
-                out.append(("%d枚目" % si, "[%d枚目 画像] %s %s" % (si, short_sha(sh.image.blob), pos)))
+                out.append(("%d枚目" % si, "[%d枚目 画像] %s %s" % (si, sh.name, short_sha(sh.image.blob))))
             except Exception:  # linked picture without embedded bytes
-                out.append(("%d枚目" % si, "[%d枚目 画像] (埋め込みなし) %s" % (si, pos)))
+                out.append(("%d枚目" % si, "[%d枚目 画像] %s (埋め込みなし)" % (si, sh.name)))
 
 
 def lines_pptx(path):
@@ -335,8 +353,10 @@ def xlsx_style(c, base_font):
             parts.append("書体=%s" % ft.name)
     b = c.border
     if b is not None:
-        sides = ["%s:%s" % (n, getattr(b, k).style) for n, k in (("左", "left"), ("右", "right"), ("上", "top"), ("下", "bottom"))
-                 if getattr(b, k) is not None and getattr(b, k).style]
+        sides = ["%s:%s%s" % (n, getattr(b, k).style, "(%s)" % xlsx_color(getattr(b, k).color)
+                                if xlsx_color(getattr(b, k).color) else "")
+                 for n, k in (("左", "left"), ("右", "right"), ("上", "top"), ("下", "bottom"), ("斜め", "diagonal"))
+                 if getattr(b, k, None) is not None and getattr(b, k).style]
         if sides:
             parts.append("罫線=" + ",".join(sides))
     al = c.alignment
@@ -375,7 +395,9 @@ def xlsx_cf_rule(r):
             bits.append("%s=%s%s" % (name, vals, " 色=" + cols if cols else ""))
     dxf = r.dxf
     if dxf is not None:
-        if dxf.fill is not None:
+        if dxf.fill is not None and hasattr(dxf.fill, "stop"):  # GradientFill
+            bits.append("塗り=グラデーション:%s" % ",".join(xlsx_color(st.color) or "既定" for st in dxf.fill.stop))
+        elif dxf.fill is not None:
             bits.append("塗り=%s" % (xlsx_color(dxf.fill.bgColor) or xlsx_color(dxf.fill.fgColor) or "既定"))
         if dxf.font is not None and xlsx_color(dxf.font.color):
             bits.append("字の色=%s" % xlsx_color(dxf.font.color))
@@ -389,6 +411,23 @@ def xlsx_cf_rule(r):
 XLSX_COMPARED = {"sheetPr", "dimension", "sheetViews", "cols", "sheetData", "mergeCells", "conditionalFormatting",
                  "dataValidations", "hyperlinks", "printOptions", "pageMargins", "pageSetup", "headerFooter",
                  "rowBreaks", "colBreaks"}
+
+
+def xlsx_element_lines(sheet, element, text):
+    """True when the line text is one the reader builds from this worksheet XML element."""
+    m = re.match(r"\[%s!([^\]]*)\]" % re.escape(sheet), text)
+    if not m:
+        return False
+    tag = m.group(1)
+    cell = CELL_REF.match(tag)
+    kind = tag.split(" ")[1] if cell and " " in tag else ("値" if cell else tag.split(" ")[0])
+    if element in ("sheetData", "dimension"):
+        return bool(cell) and kind in ("値", "書式") or tag.startswith("行")
+    return {"cols": tag.startswith("列"), "mergeCells": tag == "結合", "conditionalFormatting": tag == "条件付き書式",
+            "dataValidations": tag == "入力規則", "hyperlinks": bool(cell) and kind == "リンク",
+            "printOptions": tag == "印刷", "pageSetup": tag == "印刷", "sheetPr": tag == "印刷",
+            "pageMargins": tag == "余白", "headerFooter": tag.startswith("ヘッダー・フッター"),
+            "rowBreaks": tag == "改ページ", "colBreaks": tag == "改ページ", "sheetViews": tag == "枠の固定"}.get(element, False)
 
 
 def xml_children(data):
@@ -473,7 +512,9 @@ def lines_xlsx(path):
             if text:
                 out.append((t, "[%s!ヘッダー・フッター %s] %s" % (t, name, text)))
         for dv in ws.data_validations.dataValidation:
-            out.append((t, "[%s!入力規則] %s %s %s" % (t, dv.sqref, dv.type, dv.formula1)))
+            out.append((t, "[%s!入力規則] %s %s op=%s 値=%s～%s 空欄可=%s 一覧=%s エラー=%s:%s" % (
+                t, dv.sqref, dv.type, dv.operator, dv.formula1, dv.formula2, dv.allow_blank,
+                not dv.showDropDown, dv.errorTitle, dv.error)))
         for idx in sorted(ws.row_dimensions):
             rd = ws.row_dimensions[idx]
             if rd.height is not None or rd.hidden:
@@ -483,7 +524,8 @@ def lines_xlsx(path):
             if cd.customWidth or cd.hidden:
                 span = "%s-%s" % (openpyxl.utils.get_column_letter(cd.min), openpyxl.utils.get_column_letter(cd.max)) \
                     if cd.min and cd.max and cd.min != cd.max else key
-                out.append(("%s!列%s" % (t, key), "[%s!列%s] 幅=%s%s" % (t, span, cd.width, " 非表示" if cd.hidden else "")))
+                out.append(("%s!列%s" % (t, span.replace("-", ":")), "[%s!列%s] 幅=%s%s" % (
+                    t, span, cd.width, " 非表示" if cd.hidden else "")))
         for row in ws.iter_rows():
             for c in row:
                 sec = "%s!%s" % (t, c.coordinate)
@@ -788,6 +830,8 @@ def main():
         print("読めなかった：%s" % e)
         return 2
     removed, changed, added, shifted = diff(old, new)
+    if all(os.path.splitext(x)[1].lower() == ".xlsx" for x in (a.old, a.new)):
+        EXACT_SHEETS[:] = [True]
     body = norm("\n".join(t for _, t in new))
     fails = ["「%s」が無い" % t for t in a.must if norm(t) not in body]
     fails += ["「%s」が残っている" % t for t in a.must_not if norm(t) in body]
@@ -828,9 +872,8 @@ def main():
     xml_parts = []  # (sheet or part name, explained by a changed line)
     if all(os.path.splitext(x)[1].lower() == ".xlsx" for x in (a.old, a.new)):
         po, pn = xlsx_sheet_parts(a.old), xlsx_sheet_parts(a.new)
-        touched = {s.partition("!")[0] for s, _ in removed + added} | {s.partition("!")[0] for (s, _), _ in changed} \
-            | {x.partition("!")[0] for (_, x), _ in changed} | {s.partition("!")[0] for s, _, _ in shifted}
         sheets = {s.partition("!")[0] for s, _ in old + new}
+        changed_texts = [t for _, t in removed + added] + [t for pr in changed for _, t in pr]
         for name in sorted(set(po) | set(pn)):
             eo, en = po.get(name, {}), pn.get(name, {})
             if eo == en:
@@ -838,12 +881,13 @@ def main():
             elems = sorted(k for k in set(eo) | set(en) if eo.get(k) != en.get(k))
             sheet = norm(name) in sheets
             unread = [k for k in elems if k not in XLSX_COMPARED]
-            read_only_xml = [k for k in elems if k in XLSX_COMPARED] if norm(name) not in touched else []
+            read_only_xml = [k for k in elems if k in XLSX_COMPARED
+                             and not any(xlsx_element_lines(name, k, t) for t in changed_texts)]
             xml_parts.append((name, sheet, elems, unread, read_only_xml))
             if sheet and declared and unread:
                 outside.append(("XML だけ変わった", name, "行では比べない要素が変わった：%s" % ", ".join(unread)))
             if sheet and declared and read_only_xml:
-                outside.append(("XML だけ変わった", name, "比べている要素の XML が変わったが、行には差が無い：%s"
+                outside.append(("XML だけ変わった", name, "比べている要素の XML が変わったが、その要素の行には差が無い：%s"
                                 % ", ".join(read_only_xml)))
 
     def render(limit, full):
@@ -871,7 +915,7 @@ def main():
                     out.append("- シート「%s」：**行では比べない要素が変わった**（%s）。図・表・保護・フィルターなど。"
                                "--visual で見た目を確かめる" % (name, ", ".join(unread)))
                 if read_only_xml:
-                    out.append("- シート「%s」：**比べている要素の XML が変わったが、行には差が無い**（%s）。この道具が読まない"
+                    out.append("- シート「%s」：**比べている要素の XML が変わったが、その要素の行には差が無い**（%s）。この道具が読まない"
                                "属性の変更か、保存し直し" % (name, ", ".join(read_only_xml)))
                 if not unread and not read_only_xml:
                     out.append("- シート「%s」：変わったのは行で比べている要素だけ（%s）。その中身の差は上の行の通り"

@@ -113,6 +113,7 @@ def main() -> int:
         xlsx_formatting(tmp)
         office_formatting(tmp)
         xlsx_review_cases(tmp)
+        second_review_cases(tmp)
     package_gate()
     print("version_diff contract: ok")
     return 0
@@ -448,6 +449,101 @@ def xlsx_review_cases(tmp: str) -> None:
         raise SystemExit("version_diff contract: A1 formatting and B1 value not shown as their own lines")
     expect("conditional-format threshold outside the declaration", run(base, cf, "--declared", "S!A1").returncode, 3)
     expect("conditional-format threshold declared", run(base, cf, "--declared", "S!A1", "--declared", "S").returncode, 0)
+
+
+def second_review_cases(tmp: str) -> None:
+    """Round-two findings: validation bounds, border colour, column spans, exact sheet titles, gradient rule fills,
+    and formatting inside Word and PowerPoint tables and groups."""
+    try:
+        import docx
+        import openpyxl
+        import pptx
+        from docx.enum.text import WD_COLOR_INDEX
+        from openpyxl.formatting.rule import Rule
+        from openpyxl.styles import Border, GradientFill, PatternFill, Side
+        from openpyxl.styles.differential import DifferentialStyle
+        from openpyxl.worksheet.datavalidation import DataValidation
+        from pptx.dml.color import RGBColor
+        from pptx.util import Inches
+    except ImportError:
+        if os.environ.get("VERSION_DIFF_REQUIRE_RENDERERS") == "1":
+            raise SystemExit("version_diff contract: second review cases required but a reader library is missing")
+        print("version_diff contract: second review cases skipped (missing: openpyxl, python-docx or python-pptx)")
+        return
+
+    def book(name: str, fill=False, upper="10", border="000000", width=None, appendix=0) -> str:
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Data"
+        ws["B1"] = 1
+        if fill:
+            ws["A1"].fill = PatternFill("solid", fgColor="FFFF00")
+        ws["C2"].border = Border(left=Side(style="thin", color=border))
+        dv = DataValidation(type="whole", operator="between", formula1="1", formula2=upper)
+        ws.add_data_validation(dv)
+        dv.add("D4")
+        if width:
+            ws.column_dimensions.group("B", "D")
+            ws.column_dimensions["B"].width = width
+        ws.conditional_formatting.add("B1", Rule(type="cellIs", operator="greaterThan", formula=["1"], dxf=DifferentialStyle(
+            fill=GradientFill(stop=("FF0000", "00FF00")))))
+        wb.create_sheet("Data Appendix")["A1"] = appendix
+        path = Path(tmp, name)
+        wb.save(path)
+        return str(path)
+
+    base = book("r2_base.xlsx")
+    expect("gradient fill in a conditional format", run(base, base).returncode, 0)
+    expect("validation upper bound with a declared cell", run(base, book("r2_dv.xlsx", fill=True, upper="20"),
+                                                               "--declared", "Data!A1").returncode, 3)
+    expect("border colour of an undeclared cell", run(base, book("r2_border.xlsx", border="FF0000"),
+                                                      "--declared", "Data!B1").returncode, 3)
+    widths = book("r2_cols.xlsx", width=30)
+    expect("column span B:D with one cell declared", run(base, widths, "--declared", "Data!B1").returncode, 3)
+    expect("column span B:D with the span declared", run(base, widths, "--declared", "Data!B1:D1").returncode, 0)
+    other = book("r2_app.xlsx", appendix=5)
+    expect("sheet title is not a prefix of another sheet", run(base, other, "--declared", "Data").returncode, 3)
+    expect("the other sheet declared", run(base, other, "--declared", "Data Appendix").returncode, 0)
+
+    def doc(name: str, mark=False, bold_off=False) -> str:
+        d = docx.Document()
+        run_ = d.add_heading("", 1).add_run("Alpha")
+        if bold_off:
+            run_.font.bold = False
+        cell_run = d.add_table(rows=1, cols=2).cell(0, 0).paragraphs[0].add_run("cell text")
+        if mark:
+            cell_run.font.highlight_color = WD_COLOR_INDEX.YELLOW
+        d.add_heading("Beta", 1)
+        path = Path(tmp, name)
+        d.save(path)
+        return str(path)
+
+    plain = doc("r2_plain.docx")
+    expect("docx table cell highlight", run(plain, doc("r2_mark.docx", mark=True), "--declared", "Beta").returncode, 3)
+    expect("docx bold turned off", run(plain, doc("r2_bold.docx", bold_off=True), "--declared", "Beta").returncode, 3)
+
+    def deck(name: str, red=False, group_shift=0, table_shift=0) -> str:
+        p = pptx.Presentation()
+        slide = p.slides.add_slide(p.slide_layouts[6])
+        group = slide.shapes.add_group_shape()
+        group.shapes.add_textbox(Inches(1), Inches(1), Inches(1), Inches(1)).text_frame.text = "g"
+        group.left = Inches(1 + group_shift)
+        frame = slide.shapes.add_table(1, 2, Inches(1 + table_shift), Inches(3), Inches(4), Inches(1))
+        r = frame.table.cell(0, 0).text_frame.paragraphs[0].add_run()
+        r.text = "tc"
+        if red:
+            r.font.color.rgb = RGBColor(255, 0, 0)
+        p.slides.add_slide(p.slide_layouts[6])
+        path = Path(tmp, name)
+        p.save(path)
+        return str(path)
+
+    still = deck("r2_base.pptx")
+    expect("pptx table cell colour", run(still, deck("r2_red.pptx", red=True), "--declared", "2枚目").returncode, 3)
+    expect("pptx group moved", run(still, deck("r2_group.pptx", group_shift=1), "--declared", "2枚目").returncode, 3)
+    moved = run(still, deck("r2_table.pptx", table_shift=1), "--declared", "2枚目")
+    if moved.returncode != 3 or "宣言外の変更（1 件）" not in moved.stdout:
+        raise SystemExit("version_diff contract: a moved table must be one undeclared change")
 
 
 def office_and_pdf(tmp: str) -> None:
