@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import os
+import zipfile
 import shutil
 import subprocess
 import sys
@@ -116,6 +117,7 @@ def main() -> int:
         second_review_cases(tmp)
         third_review_cases(tmp)
         fourth_review_cases(tmp)
+        fifth_review_cases(tmp)
     package_gate()
     print("version_diff contract: ok")
     return 0
@@ -706,6 +708,66 @@ def fourth_review_cases(tmp: str) -> None:
 
     if "[表1 行1 列2 書式]" not in run(doc("r4_g0.docx", False), doc("r4_g1.docx", True)).stdout:
         raise SystemExit("version_diff contract: a Word cell after gridBefore must name its grid column")
+
+
+def fifth_review_cases(tmp: str) -> None:
+    """Round-five findings: page labels against sheets titled like pages, titles with doubled spaces, and workbooks
+    that differ only in style or font numbering or in row spans."""
+    try:
+        import openpyxl
+        from openpyxl.styles import Font
+        from openpyxl.worksheet.datavalidation import DataValidation
+    except ImportError:
+        if os.environ.get("VERSION_DIFF_REQUIRE_RENDERERS") == "1":
+            raise SystemExit("version_diff contract: fifth review cases required but openpyxl is missing")
+        print("version_diff contract: fifth review cases skipped (missing: openpyxl)")
+        return
+
+    def book(name: str, title: str, rule=False, a1=1) -> str:
+        wb = openpyxl.Workbook()
+        wb.active.title = "Data"
+        wb.active["A1"] = "x"
+        ws = wb.create_sheet(title)
+        ws["A1"] = a1
+        if rule:
+            dv = DataValidation(type="whole", operator="between", formula1="1", formula2="9")
+            dv.add("A1")
+            ws.add_data_validation(dv)
+        path = Path(tmp, name)
+        wb.save(path)
+        return str(path)
+
+    for title in ("p.1", "p.1-p.2"):
+        base, rule = book("r5_%s_a.xlsx" % title, title), book("r5_%s_b.xlsx" % title, title, rule=True)
+        expect("page label %s does not declare the sheet %s" % (title, title),
+               run(base, rule, "--declared", title).returncode, 3)
+        expect("quoted sheet '%s' declared" % title, run(base, rule, "--declared", "'%s'" % title).returncode, 0)
+    expect("sheet title with doubled spaces declared", run(book("r5_sp_a.xlsx", "Data  Q"),
+                                                           book("r5_sp_b.xlsx", "Data  Q", a1=2),
+                                                           "--declared", "Data  Q").returncode, 0)
+
+    def fonts(name: str, flip: bool) -> str:
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Data"
+        cells = [("A1", "a", Font(name="Arial", bold=True)), ("B1", "b", Font(name="Courier"))]
+        for ref, value, font in (reversed(cells) if flip else cells):
+            ws[ref] = value
+            ws[ref].font = font
+        path = Path(tmp, name)
+        wb.save(path)
+        return str(path)
+
+    first = fonts("r5_f1.xlsx", False)
+    expect("font numbering only", run(first, fonts("r5_f2.xlsx", True), "--declared", "Data").returncode, 0)
+    spans = Path(tmp, "r5_spans.xlsx")
+    with zipfile.ZipFile(first) as zin, zipfile.ZipFile(spans, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                data = data.replace(b'<row r="1"', b'<row r="1" spans="1:9"', 1)
+            zout.writestr(item, data)
+    expect("row spans only", run(first, str(spans), "--declared", "Data").returncode, 0)
 
 
 def office_and_pdf(tmp: str) -> None:

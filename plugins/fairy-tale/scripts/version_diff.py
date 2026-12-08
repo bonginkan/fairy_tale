@@ -111,7 +111,7 @@ SECTION_SHEET = {}  # xlsx: section → (printed sheet name, cell/row/column ref
 def sheet_name(title):
     """The sheet name as sections print it: quoted like Excel ('Data!A1') when the title contains "!", starts with a
     quote or reads like a page label, so a section never means two things."""
-    if "!" in title or title.startswith("'") or re.fullmatch(r"p\.\d+", norm(title)):
+    if "!" in title or title.startswith("'") or re.fullmatch(r"p\.\d+", norm(title)) or PAGE_RANGE.fullmatch(norm(title)):
         return "'%s'" % title.replace("'", "''")
     return title
 
@@ -130,7 +130,7 @@ def xlsx_label(label):
     for t in EXACT_SHEETS:
         if n.startswith(t + "!") and is_ref(n[len(t) + 1:]):
             return t, n[len(t) + 1:]
-    if n in RAW_SHEETS:
+    if n in RAW_SHEETS and not (re.fullmatch(r"p\.\d+", n) or PAGE_RANGE.fullmatch(n)):  # page labels mean pages
         return RAW_SHEETS[n], None
     return None
 
@@ -139,8 +139,8 @@ def covers(labels, section):
     """True when one of the labels selects the section; "p.3-p.7" selects the pages p.3 to p.7; "sheet!E5:F9" selects
     the cells inside the range; in xlsx a sheet name selects that sheet only, and a label equal to a section
     ("sheet!行7", "sheet!列B:D") selects it."""
-    if section in SECTION_SHEET:
-        sheet, sref = SECTION_SHEET[section]
+    if norm(section) in SECTION_SHEET:
+        sheet, sref = SECTION_SHEET[norm(section)]
         for label in labels:
             got = xlsx_label(label)
             if got and got[0] == norm(sheet) and (got[1] is None or (sref is not None and covers_ref(got[1], sref))):
@@ -509,7 +509,10 @@ def xlsx_style_table(z):
     fmts = {e.get("numFmtId"): e.get("formatCode") for e in kids("numFmts")}
     out = []
     for xf in kids("cellXfs"):
-        parts = [ET.tostring(xf)]
+        own = ET.fromstring(ET.tostring(xf))
+        for key in ("fontId", "fillId", "borderId", "numFmtId"):  # inlined below by what they point to
+            own.attrib.pop(key, None)
+        parts = [ET.tostring(own)]
         for lst, key in ((fonts, "fontId"), (fills, "fillId"), (borders, "borderId")):
             i = int(xf.get(key) or 0)
             parts.append(ET.tostring(lst[i]) if i < len(lst) else b"")
@@ -526,8 +529,8 @@ def xml_children(data, styles=()):
     groups = {}
     for ch in ET.fromstring(data):
         name = ch.tag.rpartition("}")[2]
-        groups.setdefault(name, []).append(ET.tostring(ch))
-        if name != "sheetData":
+        if name != "sheetData":  # sheetData is compared per cell and per row below
+            groups.setdefault(name, []).append(ET.tostring(ch))
             continue
         def style(i):
             i = int(i or 0)
@@ -649,7 +652,7 @@ def lines_xlsx(path):
                     target = (link.target or "") + ("#" + link.location if link.location else "")
                     out.append((sec, "[%s!%s リンク] %s" % (t, c.coordinate, target)))
         for sec, _ in out[first:]:
-            SECTION_SHEET[sec] = (t, None if sec == t else sec[len(t) + 1:])
+            SECTION_SHEET[norm(sec)] = (t, None if sec == t else sec[len(t) + 1:])
     return out
 
 
@@ -983,7 +986,7 @@ def main():
     xml_parts = []  # (sheet or part name, explained by a changed line)
     if all(os.path.splitext(x)[1].lower() == ".xlsx" for x in (a.old, a.new)):
         po, pn = xlsx_sheet_parts(a.old), xlsx_sheet_parts(a.new)
-        sheets = {norm(SECTION_SHEET[s][0]) for s, _ in old + new if s in SECTION_SHEET}
+        sheets = {norm(SECTION_SHEET[norm(s)][0]) for s, _ in old + new if norm(s) in SECTION_SHEET}
         changed_texts = [t for _, t in removed + added] + [t for pr in changed for _, t in pr]
         for name in sorted(set(po) | set(pn)):
             eo, en = po.get(name, {}), pn.get(name, {})
