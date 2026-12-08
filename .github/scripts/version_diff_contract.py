@@ -118,6 +118,7 @@ def main() -> int:
         third_review_cases(tmp)
         fourth_review_cases(tmp)
         fifth_review_cases(tmp)
+        sixth_review_cases(tmp)
     package_gate()
     print("version_diff contract: ok")
     return 0
@@ -768,6 +769,35 @@ def fifth_review_cases(tmp: str) -> None:
                 data = data.replace(b'<row r="1"', b'<row r="1" spans="1:9"', 1)
             zout.writestr(item, data)
     expect("row spans only", run(first, str(spans), "--declared", "Data").returncode, 0)
+
+
+def sixth_review_cases(tmp: str) -> None:
+    """Round-six finding: sheet titles that differ only in spacing stay separate sheets."""
+    try:
+        import openpyxl
+    except ImportError:
+        if os.environ.get("VERSION_DIFF_REQUIRE_RENDERERS") == "1":
+            raise SystemExit("version_diff contract: sixth review cases required but openpyxl is missing")
+        print("version_diff contract: sixth review cases skipped (missing: openpyxl)")
+        return
+
+    def book(name: str, two=1, three=1) -> str:
+        wb = openpyxl.Workbook()
+        wb.active.title = "Data"
+        wb.active["A1"] = "x"
+        wb.create_sheet("Data  Q")["A1"] = two
+        wb.create_sheet("Data   Q")["A1"] = three
+        wb.create_sheet("Data Q")["A1"] = 0
+        path = Path(tmp, name)
+        wb.save(path)
+        return str(path)
+
+    base, two, three = book("r6_base.xlsx"), book("r6_two.xlsx", two=2), book("r6_three.xlsx", three=2)
+    expect("three-space sheet edited, two-space declared", run(base, three, "--declared", "Data  Q").returncode, 3)
+    expect("two-space sheet edited, three-space declared", run(base, two, "--declared", "Data   Q").returncode, 3)
+    expect("two-space sheet edited, one-space cell declared", run(base, two, "--declared", "Data Q!A1").returncode, 3)
+    expect("two-space sheet edited and declared", run(base, two, "--declared", "Data  Q").returncode, 0)
+    expect("two-space cell edited and declared", run(base, two, "--declared", "Data  Q!A1").returncode, 0)
 
 
 def office_and_pdf(tmp: str) -> None:

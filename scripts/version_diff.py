@@ -103,8 +103,8 @@ def covers_ref(lref, sref):
     return one is not None and c1 <= one[0] <= c2 and r1 <= one[1] <= r2
 
 
-EXACT_SHEETS = []  # xlsx: the sheet names as sections print them (normalized, longest first)
-RAW_SHEETS = {}  # xlsx: normalized plain title → printed name, for titles that are printed quoted
+EXACT_SHEETS = []  # xlsx: the sheet names exactly as sections print them, longest first
+RAW_SHEETS = {}  # xlsx: plain title → printed name, for titles that are printed quoted
 SECTION_SHEET = {}  # xlsx: section → (printed sheet name, cell/row/column reference or None for sheet-wide lines)
 
 
@@ -120,30 +120,44 @@ def is_ref(ref):
     return cell_range(ref) is not None or re.fullmatch(r"行\d+|列[A-Za-z]+(:[A-Za-z]+)?", ref) is not None
 
 
+def one_sheet(text, names):
+    """The name that equals text exactly; otherwise the only name equal to it once normalized; otherwise None, so
+    titles that differ only in spacing or character forms are never taken for one another."""
+    if text in names:
+        return names[text] if isinstance(names, dict) else text
+    loose = [k for k in names if norm(k) == norm(text)]
+    if len(loose) != 1:
+        return None
+    return names[loose[0]] if isinstance(names, dict) else loose[0]
+
+
 def xlsx_label(label):
     """(printed sheet name, reference or None) a --declared label names in a workbook, or None. A printed sheet name
     declares the sheet; "sheet!ref" declares cells, a row or a column; an unquoted title containing "!" declares
     that sheet when it does not read as a reference of another sheet."""
-    n = norm(label)
-    if n in EXACT_SHEETS:
-        return n, None
-    for t in EXACT_SHEETS:
-        if n.startswith(t + "!") and is_ref(n[len(t) + 1:]):
-            return t, n[len(t) + 1:]
-    if n in RAW_SHEETS and not (re.fullmatch(r"p\.\d+", n) or PAGE_RANGE.fullmatch(n)):  # page labels mean pages
-        return RAW_SHEETS[n], None
-    return None
+    t = one_sheet(label, EXACT_SHEETS)
+    if t is not None:
+        return t, None
+    for i in [i for i, ch in enumerate(label) if ch == "!"][::-1]:
+        ref = norm(label[i + 1:])
+        t = one_sheet(label[:i], EXACT_SHEETS) if is_ref(ref) else None
+        if t is not None:
+            return t, ref
+    if re.fullmatch(r"p\.\d+", norm(label)) or PAGE_RANGE.fullmatch(norm(label)):  # page labels mean pages
+        return None
+    t = one_sheet(label, RAW_SHEETS)
+    return (t, None) if t is not None else None
 
 
 def covers(labels, section):
     """True when one of the labels selects the section; "p.3-p.7" selects the pages p.3 to p.7; "sheet!E5:F9" selects
     the cells inside the range; in xlsx a sheet name selects that sheet only, and a label equal to a section
     ("sheet!行7", "sheet!列B:D") selects it."""
-    if norm(section) in SECTION_SHEET:
-        sheet, sref = SECTION_SHEET[norm(section)]
+    if section in SECTION_SHEET:
+        sheet, sref = SECTION_SHEET[section]
         for label in labels:
             got = xlsx_label(label)
-            if got and got[0] == norm(sheet) and (got[1] is None or (sref is not None and covers_ref(got[1], sref))):
+            if got and got[0] == sheet and (got[1] is None or (sref is not None and covers_ref(got[1], sref))):
                 return True
         return False
     page = re.fullmatch(r"p\.(\d+)", section)
@@ -652,7 +666,7 @@ def lines_xlsx(path):
                     target = (link.target or "") + ("#" + link.location if link.location else "")
                     out.append((sec, "[%s!%s リンク] %s" % (t, c.coordinate, target)))
         for sec, _ in out[first:]:
-            SECTION_SHEET[norm(sec)] = (t, None if sec == t else sec[len(t) + 1:])
+            SECTION_SHEET[sec] = (t, None if sec == t else sec[len(t) + 1:])
     return out
 
 
@@ -722,6 +736,8 @@ def read_items(path):
     raw = {".docx": lines_docx, ".pptx": lines_pptx, ".xlsx": lines_xlsx, ".pdf": lines_pdf}.get(ext)
     if raw is None:
         return [(norm(s), l) for s, l in lines_text(path)]
+    if ext == ".xlsx":  # sheet names are kept as written: two titles may differ only in spacing
+        return [(s, l) for s, l in raw(path) if l.strip()]
     return [(norm(s), l) for s, l in raw(path) if l.strip()]
 
 
@@ -944,8 +960,8 @@ def main():
     removed, changed, added, shifted = diff(old, new)
     if all(os.path.splitext(x)[1].lower() == ".xlsx" for x in (a.old, a.new)):
         titles = {t for x in (a.old, a.new) for t in xlsx_titles(x)}
-        EXACT_SHEETS[:] = sorted({norm(sheet_name(t)) for t in titles}, key=len, reverse=True)
-        RAW_SHEETS.update({norm(t): norm(sheet_name(t)) for t in titles if sheet_name(t) != t})
+        EXACT_SHEETS[:] = sorted({sheet_name(t) for t in titles}, key=len, reverse=True)
+        RAW_SHEETS.update({t: sheet_name(t) for t in titles if sheet_name(t) != t})
     body = norm("\n".join(t for _, t in new))
     fails = ["「%s」が無い" % t for t in a.must if norm(t) not in body]
     fails += ["「%s」が残っている" % t for t in a.must_not if norm(t) in body]
@@ -986,14 +1002,14 @@ def main():
     xml_parts = []  # (sheet or part name, explained by a changed line)
     if all(os.path.splitext(x)[1].lower() == ".xlsx" for x in (a.old, a.new)):
         po, pn = xlsx_sheet_parts(a.old), xlsx_sheet_parts(a.new)
-        sheets = {norm(SECTION_SHEET[norm(s)][0]) for s, _ in old + new if norm(s) in SECTION_SHEET}
+        sheets = {SECTION_SHEET[s][0] for s, _ in old + new if s in SECTION_SHEET}
         changed_texts = [t for _, t in removed + added] + [t for pr in changed for _, t in pr]
         for name in sorted(set(po) | set(pn)):
             eo, en = po.get(name, {}), pn.get(name, {})
             if eo == en:
                 continue
             elems = sorted(k for k in set(eo) | set(en) if eo.get(k) != en.get(k))
-            sheet = norm(sheet_name(name)) in sheets
+            sheet = sheet_name(name) in sheets
             unread = [k for k in elems if k.partition(":")[0] not in XLSX_COMPARED]
             read_only_xml = [k for k in elems if k.partition(":")[0] in XLSX_COMPARED
                              and not any(xlsx_element_lines(sheet_name(name), k, t) for t in changed_texts)]
