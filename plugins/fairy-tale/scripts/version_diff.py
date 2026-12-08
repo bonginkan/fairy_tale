@@ -87,12 +87,10 @@ def cell_range(ref):
     return min(cols), min(rows), max(cols), max(rows)
 
 
-def covers_cells(label, section):
-    """A label "sheet!E5:F9" selects the cells, rows (行N) and columns (列X) of the sheet inside the range."""
-    ls, _, lref = label.rpartition("!")
-    ss, _, sref = section.rpartition("!")
-    if not ls or not ss or ls != ss:
-        return False
+def covers_ref(lref, sref):
+    """A cell reference or range ("E5:F9") selects the cells, rows (行N) and columns (列X) inside it."""
+    if norm(lref) == norm(sref):
+        return True
     box = cell_range(lref)
     if box is None:
         return False
@@ -105,28 +103,53 @@ def covers_cells(label, section):
     return one is not None and c1 <= one[0] <= c2 and r1 <= one[1] <= r2
 
 
-EXACT_SHEETS = []  # xlsx: the sheet titles (normalized, longest first); a title alone declares that sheet only
+EXACT_SHEETS = []  # xlsx: the sheet names as sections print them (normalized, longest first)
+RAW_SHEETS = {}  # xlsx: normalized plain title → printed name, for titles that are printed quoted
+SECTION_SHEET = {}  # xlsx: section → (printed sheet name, cell/row/column reference or None for sheet-wide lines)
 
 
-def sheet_title(section):
-    """The sheet a section belongs to ("Data!Appendix!A1" → "Data!Appendix" when that sheet exists)."""
-    n = norm(section)
+def sheet_name(title):
+    """The sheet name as sections print it: quoted like Excel ('Data!A1') when the title contains "!", starts with a
+    quote or reads like a page label, so a section never means two things."""
+    if "!" in title or title.startswith("'") or re.fullmatch(r"p\.\d+", norm(title)):
+        return "'%s'" % title.replace("'", "''")
+    return title
+
+
+def is_ref(ref):
+    return cell_range(ref) is not None or re.fullmatch(r"行\d+|列[A-Za-z]+(:[A-Za-z]+)?", ref) is not None
+
+
+def xlsx_label(label):
+    """(printed sheet name, reference or None) a --declared label names in a workbook, or None. A printed sheet name
+    declares the sheet; "sheet!ref" declares cells, a row or a column; an unquoted title containing "!" declares
+    that sheet when it does not read as a reference of another sheet."""
+    n = norm(label)
+    if n in EXACT_SHEETS:
+        return n, None
     for t in EXACT_SHEETS:
-        if n == t or n.startswith(t + "!"):
-            return t
-    return n.partition("!")[0]
+        if n.startswith(t + "!") and is_ref(n[len(t) + 1:]):
+            return t, n[len(t) + 1:]
+    if n in RAW_SHEETS:
+        return RAW_SHEETS[n], None
+    return None
 
 
 def covers(labels, section):
     """True when one of the labels selects the section; "p.3-p.7" selects the pages p.3 to p.7; "sheet!E5:F9" selects
-    the cells inside the range; in xlsx a sheet title selects that sheet only, and a label equal to a section
+    the cells inside the range; in xlsx a sheet name selects that sheet only, and a label equal to a section
     ("sheet!行7", "sheet!列B:D") selects it."""
+    if section in SECTION_SHEET:
+        sheet, sref = SECTION_SHEET[section]
+        for label in labels:
+            got = xlsx_label(label)
+            if got and got[0] == norm(sheet) and (got[1] is None or (sref is not None and covers_ref(got[1], sref))):
+                return True
+        return False
     page = re.fullmatch(r"p\.(\d+)", section)
     for label in labels:
-        if "!" in label and "!" in section and covers_cells(norm(label), section):
-            return True
         if EXACT_SHEETS and not page:
-            if norm(label) == norm(section) or norm(label) == sheet_title(section):
+            if norm(label) == norm(section):
                 return True
             continue
         m = PAGE_RANGE.fullmatch(norm(label))
@@ -218,13 +241,13 @@ def lines_docx(path):
                     if not cells or cells[-1] != c.text:  # merged cells repeat their text
                         cells.append(c.text)
                 tables.append((sec, "[表%d 行%d] %s" % (tn, ri, " | ".join(cells))))
-                seen = set()
-                for ci, c in enumerate(row.cells, 1):
-                    if id(c._tc) in seen:  # a merged cell is returned once per grid column
-                        continue
-                    seen.add(id(c._tc))
-                    tables += [(sec, "[表%d 行%d 列%d %s" % (tn, ri, ci, l[1:])) for cp in c.paragraphs
+                before = row._tr.xpath("./w:trPr/w:gridBefore/@w:val")
+                col = int(before[0]) if before else 0  # grid columns the row leaves out at its start
+                for tc in row._tr.tc_lst:
+                    c = docx.table._Cell(tc, t)
+                    tables += [(sec, "[表%d 行%d 列%d %s" % (tn, ri, col + 1, l[1:])) for cp in c.paragraphs
                                for l in docx_format(cp)]
+                    col += tc.grid_span
                 tables += [(sec, "[表%d 行%d リンク] %s" % (tn, ri, l)) for l in docx_links(row._tr, d.part)]
             tn += 1
     out += tables
@@ -367,6 +390,8 @@ def xlsx_style(c, base_font):
         parts += [n for n, on in (("太字", ft.b), ("斜体", ft.i), ("取消線", ft.strike)) if on]
         if ft.u:
             parts.append("下線=%s" % ft.u)
+        if ft.vertAlign in ("superscript", "subscript"):
+            parts.append("上付き" if ft.vertAlign == "superscript" else "下付き")
         if ft.sz is not None and base_font[1] is not None and float(ft.sz) != float(base_font[1]):
             parts.append("字の大きさ=%g" % float(ft.sz))
         if ft.name and base_font[0] and ft.name != base_font[0]:
@@ -469,10 +494,34 @@ def xlsx_titles(path):
     return [el.get("name") for el in wb.iter() if el.tag.endswith("}sheet") and el.get("name")]
 
 
-def xml_children(data):
+def xlsx_style_table(z):
+    """For each cell style index, the serialized cell format with its font, fill, border and number format inlined,
+    so a renumbered style compares equal and a changed one does not."""
+    from xml.etree import ElementTree as ET
+    try:
+        st = ET.fromstring(z.read("xl/styles.xml"))
+    except KeyError:
+        return []
+    def kids(name):
+        el = next((e for e in st if e.tag.endswith("}" + name)), None)
+        return list(el) if el is not None else []
+    fonts, fills, borders = kids("fonts"), kids("fills"), kids("borders")
+    fmts = {e.get("numFmtId"): e.get("formatCode") for e in kids("numFmts")}
+    out = []
+    for xf in kids("cellXfs"):
+        parts = [ET.tostring(xf)]
+        for lst, key in ((fonts, "fontId"), (fills, "fillId"), (borders, "borderId")):
+            i = int(xf.get(key) or 0)
+            parts.append(ET.tostring(lst[i]) if i < len(lst) else b"")
+        parts.append((fmts.get(xf.get("numFmtId")) or xf.get("numFmtId") or "").encode())
+        out.append(b"|".join(parts))
+    return out
+
+
+def xml_children(data, styles=()):
     """{local element name: SHA-256 of its serialized occurrences} for the root's children. sheetData also gets one
-    key per cell ("sheetData:A1", style index left out: the formatting lines resolve it) and per row's own
-    attributes ("sheetData:行7"), so a change in one cell is not explained by a changed line of another cell."""
+    key per cell ("sheetData:A1", its style index replaced by the format it points to) and per row that carries
+    settings of its own ("sheetData:行7"), so a change in one cell is not explained by a changed line of another."""
     from xml.etree import ElementTree as ET
     groups = {}
     for ch in ET.fromstring(data):
@@ -480,13 +529,18 @@ def xml_children(data):
         groups.setdefault(name, []).append(ET.tostring(ch))
         if name != "sheetData":
             continue
+        def style(i):
+            i = int(i or 0)
+            return styles[i] if i < len(styles) else str(i).encode()
         for row in ch:
-            attrs = sorted((k, v) for k, v in row.attrib.items() if k != "spans")
-            groups.setdefault("sheetData:行%s" % row.get("r"), []).append(repr(attrs).encode())
+            attrs = sorted((k, style(v) if k == "s" else v) for k, v in row.attrib.items()
+                           if k not in ("r", "spans") and not k.endswith("}dyDescent"))
+            if attrs:
+                groups.setdefault("sheetData:行%s" % row.get("r"), []).append(repr(attrs).encode())
             for c in row:
                 c = ET.fromstring(ET.tostring(c))
-                c.attrib.pop("s", None)
-                groups.setdefault("sheetData:%s" % c.get("r"), []).append(ET.tostring(c))
+                s = c.attrib.pop("s", None)
+                groups.setdefault("sheetData:%s" % c.get("r"), []).append(ET.tostring(c) + b"|" + style(s))
     return {k: hashlib.sha256(b"".join(v)).hexdigest() for k, v in groups.items()}
 
 
@@ -504,6 +558,7 @@ def xlsx_sheet_parts(path):
             for r in ET.fromstring(z.read("xl/_rels/workbook.xml.rels")):
                 tgt = r.get("Target") or ""
                 rels[r.get("Id")] = tgt.lstrip("/") if tgt.startswith("/") else "xl/" + tgt
+        styles = xlsx_style_table(z)
         sheet_of = {}
         if "xl/workbook.xml" in names:
             wb = ET.fromstring(z.read("xl/workbook.xml"))
@@ -518,7 +573,7 @@ def xlsx_sheet_parts(path):
             data = z.read(n)
             if n in sheet_of:
                 try:
-                    out[sheet_of[n]] = xml_children(data)
+                    out[sheet_of[n]] = xml_children(data, styles)
                     continue
                 except Exception:  # noqa: BLE001  (unparsable XML: compare the whole part)
                     pass
@@ -538,7 +593,8 @@ def lines_xlsx(path):
         base_font = (None, None)
     out = []
     for ws in wb.worksheets:
-        t = ws.title
+        t = sheet_name(ws.title)
+        first = len(out)
         out.append((t, "[シート] %s state=%s" % (t, "visible" if ws.sheet_state == "visible" else ws.sheet_state)))
         out += [(t, "[%s!結合] %s" % (t, r)) for r in sorted(str(r) for r in ws.merged_cells.ranges)]
         ps = ws.page_setup
@@ -592,6 +648,8 @@ def lines_xlsx(path):
                 if link is not None:
                     target = (link.target or "") + ("#" + link.location if link.location else "")
                     out.append((sec, "[%s!%s リンク] %s" % (t, c.coordinate, target)))
+        for sec, _ in out[first:]:
+            SECTION_SHEET[sec] = (t, None if sec == t else sec[len(t) + 1:])
     return out
 
 
@@ -882,7 +940,9 @@ def main():
         return 2
     removed, changed, added, shifted = diff(old, new)
     if all(os.path.splitext(x)[1].lower() == ".xlsx" for x in (a.old, a.new)):
-        EXACT_SHEETS[:] = sorted({norm(t) for x in (a.old, a.new) for t in xlsx_titles(x)}, key=len, reverse=True)
+        titles = {t for x in (a.old, a.new) for t in xlsx_titles(x)}
+        EXACT_SHEETS[:] = sorted({norm(sheet_name(t)) for t in titles}, key=len, reverse=True)
+        RAW_SHEETS.update({norm(t): norm(sheet_name(t)) for t in titles if sheet_name(t) != t})
     body = norm("\n".join(t for _, t in new))
     fails = ["「%s」が無い" % t for t in a.must if norm(t) not in body]
     fails += ["「%s」が残っている" % t for t in a.must_not if norm(t) in body]
@@ -923,17 +983,17 @@ def main():
     xml_parts = []  # (sheet or part name, explained by a changed line)
     if all(os.path.splitext(x)[1].lower() == ".xlsx" for x in (a.old, a.new)):
         po, pn = xlsx_sheet_parts(a.old), xlsx_sheet_parts(a.new)
-        sheets = {sheet_title(s) for s, _ in old + new}
+        sheets = {norm(SECTION_SHEET[s][0]) for s, _ in old + new if s in SECTION_SHEET}
         changed_texts = [t for _, t in removed + added] + [t for pr in changed for _, t in pr]
         for name in sorted(set(po) | set(pn)):
             eo, en = po.get(name, {}), pn.get(name, {})
             if eo == en:
                 continue
             elems = sorted(k for k in set(eo) | set(en) if eo.get(k) != en.get(k))
-            sheet = norm(name) in sheets
+            sheet = norm(sheet_name(name)) in sheets
             unread = [k for k in elems if k.partition(":")[0] not in XLSX_COMPARED]
             read_only_xml = [k for k in elems if k.partition(":")[0] in XLSX_COMPARED
-                             and not any(xlsx_element_lines(name, k, t) for t in changed_texts)]
+                             and not any(xlsx_element_lines(sheet_name(name), k, t) for t in changed_texts)]
             xml_parts.append((name, sheet, elems, unread, read_only_xml))
             if sheet and declared and unread:
                 outside.append(("XML だけ変わった", name, "行では比べない要素が変わった：%s" % ", ".join(unread)))

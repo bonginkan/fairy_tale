@@ -115,6 +115,7 @@ def main() -> int:
         xlsx_review_cases(tmp)
         second_review_cases(tmp)
         third_review_cases(tmp)
+        fourth_review_cases(tmp)
     package_gate()
     print("version_diff contract: ok")
     return 0
@@ -628,6 +629,83 @@ def third_review_cases(tmp: str) -> None:
     out = run(deck("r3_p0.pptx"), deck("r3_p1.pptx", red=1)).stdout
     if "行1 列2 書式]" not in out:
         raise SystemExit("version_diff contract: a PowerPoint table run must name its cell")
+
+
+def fourth_review_cases(tmp: str) -> None:
+    """Round-four findings: a sheet titled like another sheet's cell, a sheet titled like a page, a cell format the
+    lines do not show, rows gaining or losing their only cell, and Word rows that start after the first column."""
+    try:
+        import docx
+        import openpyxl
+        from docx.enum.text import WD_COLOR_INDEX
+        from docx.oxml import OxmlElement
+        from docx.oxml.ns import qn
+        from docx.text.paragraph import Paragraph
+        from openpyxl.styles import Font
+        from openpyxl.worksheet.datavalidation import DataValidation
+    except ImportError:
+        if os.environ.get("VERSION_DIFF_REQUIRE_RENDERERS") == "1":
+            raise SystemExit("version_diff contract: fourth review cases required but a reader library is missing")
+        print("version_diff contract: fourth review cases skipped (missing: openpyxl or python-docx)")
+        return
+
+    def book(name: str, a1=1, other=0, sup=False, b7=None, c9=True, rule=False) -> str:
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Data"
+        ws["A1"] = a1
+        ws["B1"] = "x"
+        if sup:
+            ws["B1"].font = Font(vertAlign="superscript")
+        if b7 is not None:
+            ws["B7"] = b7
+        if c9:
+            ws["C9"] = "only"
+        wb.create_sheet("Data!A1")["A1"] = other
+        page = wb.create_sheet("p.1")
+        page["A1"] = "pg"
+        if rule:
+            dv = DataValidation(type="whole", operator="between", formula1="1", formula2="9")
+            dv.add("A1")
+            page.add_data_validation(dv)
+        path = Path(tmp, name)
+        wb.save(path)
+        return str(path)
+
+    base = book("r4_base.xlsx")
+    a1 = book("r4_a1.xlsx", a1=2)
+    expect("cell of Data with a sheet titled Data!A1, sheet declared", run(base, a1, "--declared", "Data").returncode, 0)
+    expect("cell of Data with a sheet titled Data!A1, cell declared", run(base, a1, "--declared", "Data!A1").returncode, 0)
+    other = book("r4_other.xlsx", other=5)
+    expect("sheet titled Data!A1 is not the cell", run(base, other, "--declared", "Data!A1").returncode, 3)
+    expect("sheet titled Data!A1 declared quoted", run(base, other, "--declared", "'Data!A1'").returncode, 0)
+    expect("cell format the lines do not show", run(base, book("r4_sup.xlsx", a1=2, sup=True),
+                                                     "--declared", "Data!A1").returncode, 3)
+    added = book("r4_b7.xlsx", b7="new")
+    expect("cell added to an empty row", run(base, added, "--declared", "Data!B7").returncode, 0)
+    expect("cell added to an empty row, sheet declared", run(base, added, "--declared", "Data").returncode, 0)
+    expect("only cell of a row removed", run(base, book("r4_c9.xlsx", c9=False), "--declared", "Data!C9").returncode, 0)
+    rule = book("r4_rule.xlsx", rule=True)
+    expect("sheet titled like a page is not the page", run(base, rule, "--declared", "p.1-p.2").returncode, 3)
+    expect("sheet titled like a page declared quoted", run(base, rule, "--declared", "'p.1'").returncode, 0)
+
+    def doc(name: str, mark: bool) -> str:
+        d = docx.Document()
+        table = d.add_table(rows=1, cols=2)
+        tr = table.rows[0]._tr
+        tr.remove(tr.tc_lst[0])
+        before = OxmlElement("w:gridBefore")
+        before.set(qn("w:val"), "1")
+        tr.get_or_add_trPr().append(before)
+        r = Paragraph(tr.tc_lst[0].xpath("./w:p")[0], table).add_run("same")
+        if mark:
+            r.font.highlight_color = WD_COLOR_INDEX.YELLOW
+        path = Path(tmp, name)
+        d.save(path)
+        return str(path)
+
+    if "[表1 行1 列2 書式]" not in run(doc("r4_g0.docx", False), doc("r4_g1.docx", True)).stdout:
+        raise SystemExit("version_diff contract: a Word cell after gridBefore must name its grid column")
 
 
 def office_and_pdf(tmp: str) -> None:
