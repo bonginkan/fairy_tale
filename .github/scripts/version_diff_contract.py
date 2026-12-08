@@ -110,6 +110,7 @@ def main() -> int:
         full_report(tmp)
         help_text()
         office_and_pdf(tmp)
+        xlsx_formatting(tmp)
     package_gate()
     print("version_diff contract: ok")
     return 0
@@ -318,6 +319,46 @@ def pdf_file(path: Path, color: str) -> str:
 
     Image.new("RGB", (300, 300), color).save(path, "PDF")
     return str(path)
+
+
+def xlsx_formatting(tmp: str) -> None:
+    """A fill, a row height or an extra sheet part changed with no cell text changed is still a change, and a cell
+    or range declaration covers it only when the cell lies inside."""
+    try:
+        import openpyxl
+        from openpyxl.styles import PatternFill
+    except ImportError:
+        if os.environ.get("VERSION_DIFF_REQUIRE_RENDERERS") == "1":
+            raise SystemExit("version_diff contract: xlsx formatting cases required but openpyxl is missing")
+        print("version_diff contract: xlsx formatting cases skipped (missing: openpyxl)")
+        return
+
+    def book(path: Path, fill: bool, height: float | None) -> str:
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Data"
+        ws["A1"], ws["B2"] = "title", "answer"
+        if fill:
+            ws["B2"].fill = PatternFill("solid", fgColor="FFFF00")
+        if height:
+            ws.row_dimensions[2].height = height
+        wb.save(path)
+        return str(path)
+
+    old = book(Path(tmp, "fmt_old.xlsx"), False, None)
+    filled = book(Path(tmp, "fmt_fill.xlsx"), True, None)
+    listed = run(old, filled)
+    if "Data!B2 書式" not in listed.stdout or "FFFF00" not in listed.stdout:
+        raise SystemExit("version_diff contract: xlsx fill change not listed")
+    expect("xlsx fill on an undeclared cell", run(old, filled, "--declared", "Data!A1").returncode, 3)
+    expect("xlsx fill on the declared cell", run(old, filled, "--declared", "Data!B2").returncode, 0)
+    expect("xlsx fill inside a declared range", run(old, filled, "--declared", "Data!A1:C3").returncode, 0)
+    expect("xlsx fill outside a declared range", run(old, filled, "--declared", "Data!C3:D9").returncode, 3)
+    expect("xlsx cell label does not select a longer cell name", run(old, filled, "--declared", "Data!B").returncode, 3)
+    taller = book(Path(tmp, "fmt_tall.xlsx"), False, 60)
+    expect("xlsx row height outside the declaration", run(old, taller, "--declared", "Data!A5").returncode, 3)
+    expect("xlsx row height of a declared cell's row", run(old, taller, "--declared", "Data!B2").returncode, 0)
+    expect("xlsx row height declared by sheet", run(old, taller, "--declared", "Data").returncode, 0)
 
 
 def office_and_pdf(tmp: str) -> None:

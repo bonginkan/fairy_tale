@@ -19,6 +19,11 @@ usage:
   --declared: section the fixer claims to have changed. A change counts as declared only when every section it touches,
               in the old and in the new version, is declared; anything else is listed as 宣言外. With --visual, a page whose
               image changed is declared only by its page label (p.N; N枚目 for pptx, counting hidden slides)
+  xlsx: every cell's value, link, comment and formatting (fill, font, borders, alignment), row heights, column widths,
+        sheet state, merges, print settings, conditional formats and validations are lines; cell lines sit in the section
+        "sheet!A1", rows in "sheet!行7", columns in "sheet!列G", so --declared "sheet!F7" or "sheet!E5:F9" declares cells
+        (and the heights of their rows and widths of their columns).
+        A sheet whose XML changed while none of its lines did is listed as well
   --visual: render both versions and compare page images (pdftoppm; soffice for docx/pptx/xlsx)
 exit code: 0 = all checks passed (or none given), 1 = a check failed,
            2 = could not read a file, a SHA prefix did not match, an option was malformed, --visual could not compare,
@@ -55,10 +60,49 @@ def label_re(label):
 PAGE_RANGE = re.compile(r"p\.(\d+)\s*[-~〜]\s*(?:p\.)?(\d+)")
 
 
+CELL_REF = re.compile(r"\$?([A-Z]{1,3})\$?(\d+)")
+
+
+def cell_range(ref):
+    """(min_col, min_row, max_col, max_row) of "F7" or "E5:F9", or None."""
+    from openpyxl.utils import column_index_from_string
+    ends = ref.split(":")
+    if not 1 <= len(ends) <= 2:
+        return None
+    pts = [CELL_REF.fullmatch(e.upper()) for e in ends]
+    if not all(pts):
+        return None
+    cols = [column_index_from_string(p.group(1)) for p in pts]
+    rows = [int(p.group(2)) for p in pts]
+    return min(cols), min(rows), max(cols), max(rows)
+
+
+def covers_cells(label, section):
+    """A label "sheet!E5:F9" selects the cells, rows (行N) and columns (列X) of the sheet inside the range."""
+    from openpyxl.utils import column_index_from_string
+    ls, _, lref = label.rpartition("!")
+    ss, _, sref = section.rpartition("!")
+    if not ls or not ss or ls != ss:
+        return False
+    box = cell_range(lref)
+    if box is None:
+        return False
+    c1, r1, c2, r2 = box
+    if sref.startswith("行") and sref[1:].isdigit():
+        return r1 <= int(sref[1:]) <= r2
+    if sref.startswith("列") and sref[1:].isalpha():
+        return c1 <= column_index_from_string(sref[1:]) <= c2
+    one = cell_range(sref)
+    return one is not None and c1 <= one[0] <= c2 and r1 <= one[1] <= r2
+
+
 def covers(labels, section):
-    """True when one of the labels selects the section; "p.3-p.7" selects the pages p.3 to p.7."""
+    """True when one of the labels selects the section; "p.3-p.7" selects the pages p.3 to p.7; "sheet!E5:F9" selects
+    the cells inside the range."""
     page = re.fullmatch(r"p\.(\d+)", section)
     for label in labels:
+        if "!" in label and "!" in section and covers_cells(norm(label), section):
+            return True
         m = PAGE_RANGE.fullmatch(norm(label))
         if m:
             if page and int(m.group(1)) <= int(page.group(1)) <= int(m.group(2)):
@@ -184,21 +228,147 @@ def lines_pptx(path):
     return out
 
 
+def xlsx_color(c):
+    """A colour as text, or None for the default (no colour, automatic, system index 64)."""
+    if c is None:
+        return None
+    t = getattr(c, "type", None)
+    if t == "rgb":
+        v = c.rgb if isinstance(c.rgb, str) else None
+        return None if not v or v in ("00000000", "FF000000") else v[-6:]
+    if t == "theme":
+        return "theme%d%s" % (c.theme, "%+.2f" % c.tint if c.tint else "")
+    if t == "indexed":
+        return None if c.indexed in (64, None) else "idx%d" % c.indexed
+    return None
+
+
+def xlsx_style(c, base_font):
+    """The cell's formatting that differs from an untouched cell: fill, font, borders, alignment, number format."""
+    parts = []
+    f = c.fill
+    if f is not None and f.fill_type:
+        col = xlsx_color(f.fgColor) or xlsx_color(f.start_color)
+        parts.append("塗り=%s%s" % ("" if f.fill_type == "solid" else f.fill_type + ":", col or "既定"))
+    ft = c.font
+    if ft is not None:
+        col = xlsx_color(ft.color)
+        if col and col not in ("theme1",):
+            parts.append("字の色=%s" % col)
+        parts += [n for n, on in (("太字", ft.b), ("斜体", ft.i), ("取消線", ft.strike)) if on]
+        if ft.u:
+            parts.append("下線=%s" % ft.u)
+        if ft.sz is not None and base_font[1] is not None and float(ft.sz) != float(base_font[1]):
+            parts.append("字の大きさ=%g" % float(ft.sz))
+        if ft.name and base_font[0] and ft.name != base_font[0]:
+            parts.append("書体=%s" % ft.name)
+    b = c.border
+    if b is not None:
+        sides = ["%s:%s" % (n, getattr(b, k).style) for n, k in (("左", "left"), ("右", "right"), ("上", "top"), ("下", "bottom"))
+                 if getattr(b, k) is not None and getattr(b, k).style]
+        if sides:
+            parts.append("罫線=" + ",".join(sides))
+    al = c.alignment
+    if al is not None:
+        if al.wrap_text:
+            parts.append("折り返し")
+        if al.horizontal and al.horizontal != "general":
+            parts.append("横=%s" % al.horizontal)
+        if al.vertical and al.vertical != "bottom":
+            parts.append("縦=%s" % al.vertical)
+        if al.indent:
+            parts.append("字下げ=%g" % al.indent)
+        if al.textRotation:
+            parts.append("回転=%s" % al.textRotation)
+        if al.shrink_to_fit:
+            parts.append("縮小")
+    if (c.value is None or not str(c.value).strip()) and c.number_format != "General":
+        parts.append("fmt=%s" % c.number_format)
+    return parts
+
+
+def xlsx_sheet_parts(path):
+    """{sheet title: SHA-256 of its worksheet XML}, plus the other parts under their own names. The cell lines cover
+    what openpyxl reads; a sheet whose XML changed while none of its lines did shows something openpyxl does not
+    model (a drawing anchor, a rewritten file), so it is listed instead of passing unseen."""
+    import zipfile
+    from xml.etree import ElementTree as ET
+    out = {}
+    with zipfile.ZipFile(path) as z:
+        names = set(z.namelist())
+        rels = {}
+        if "xl/_rels/workbook.xml.rels" in names:
+            for r in ET.fromstring(z.read("xl/_rels/workbook.xml.rels")):
+                tgt = r.get("Target") or ""
+                rels[r.get("Id")] = tgt.lstrip("/") if tgt.startswith("/") else "xl/" + tgt
+        sheet_of = {}
+        if "xl/workbook.xml" in names:
+            wb = ET.fromstring(z.read("xl/workbook.xml"))
+            for el in wb.iter():
+                if el.tag.endswith("}sheet"):
+                    rid = next((v for k, v in el.attrib.items() if k.endswith("}id")), None)
+                    if rid in rels:
+                        sheet_of[rels[rid]] = el.get("name")
+        for n in sorted(names):
+            if n.endswith("/") or n.startswith("docProps/") or n in ("xl/sharedStrings.xml", "xl/calcChain.xml"):
+                continue
+            out[sheet_of.get(n, n)] = hashlib.sha256(z.read(n)).hexdigest()
+    return out
+
+
 def lines_xlsx(path):
+    """(section, line) pairs. Cell lines use the section "sheet!A1", so --declared "sheet!F7" or "sheet!E5:F9"
+    selects cells; row and column lines use "sheet!行7" / "sheet!列G"; sheet-wide lines use the sheet title."""
     import openpyxl
+    wb = openpyxl.load_workbook(path, data_only=False)
+    try:
+        f0 = wb._fonts[0]
+        base_font = (f0.name, f0.sz)
+    except Exception:  # noqa: BLE001  (no default font recorded)
+        base_font = (None, None)
     out = []
-    for ws in openpyxl.load_workbook(path, data_only=False).worksheets:
-        out.append((ws.title, "[シート] %s state=%s" % (ws.title, "visible" if ws.sheet_state == "visible" else ws.sheet_state)))
-        out += [(ws.title, "[%s!結合] %s" % (ws.title, r)) for r in sorted(str(r) for r in ws.merged_cells.ranges)]
+    for ws in wb.worksheets:
+        t = ws.title
+        out.append((t, "[シート] %s state=%s" % (t, "visible" if ws.sheet_state == "visible" else ws.sheet_state)))
+        out += [(t, "[%s!結合] %s" % (t, r)) for r in sorted(str(r) for r in ws.merged_cells.ranges)]
+        ps = ws.page_setup
+        fit = getattr(ws.sheet_properties.pageSetUpPr, "fitToPage", None) if ws.sheet_properties.pageSetUpPr else None
+        out.append((t, "[%s!印刷] 範囲=%s 見出し行=%s 見出し列=%s 向き=%s 用紙=%s 倍率=%s ページに合わせる=%s 横%s×縦%s" % (
+            t, ws.print_area, ws.print_title_rows, ws.print_title_cols, ps.orientation, ps.paperSize, ps.scale, fit,
+            ps.fitToWidth, ps.fitToHeight)))
+        if ws.row_breaks.brk or ws.col_breaks.brk:
+            out.append((t, "[%s!改ページ] 行=%s 列=%s" % (t, [b.id for b in ws.row_breaks.brk], [b.id for b in ws.col_breaks.brk])))
+        if ws.freeze_panes:
+            out.append((t, "[%s!枠の固定] %s" % (t, ws.freeze_panes)))
+        for cf in ws.conditional_formatting:
+            out.append((t, "[%s!条件付き書式] %s %s" % (t, cf.sqref, ",".join(str(r.type) for r in cf.rules))))
+        for dv in ws.data_validations.dataValidation:
+            out.append((t, "[%s!入力規則] %s %s %s" % (t, dv.sqref, dv.type, dv.formula1)))
+        for idx in sorted(ws.row_dimensions):
+            rd = ws.row_dimensions[idx]
+            if rd.height is not None or rd.hidden:
+                out.append(("%s!行%d" % (t, idx), "[%s!行%d] 高さ=%s%s" % (t, idx, rd.height, " 非表示" if rd.hidden else "")))
+        for key in sorted(ws.column_dimensions, key=lambda k: (len(k), k)):
+            cd = ws.column_dimensions[key]
+            if cd.customWidth or cd.hidden:
+                span = "%s-%s" % (openpyxl.utils.get_column_letter(cd.min), openpyxl.utils.get_column_letter(cd.max)) \
+                    if cd.min and cd.max and cd.min != cd.max else key
+                out.append(("%s!列%s" % (t, key), "[%s!列%s] 幅=%s%s" % (t, span, cd.width, " 非表示" if cd.hidden else "")))
         for row in ws.iter_rows():
             for c in row:
+                sec = "%s!%s" % (t, c.coordinate)
                 if c.value is not None and str(c.value).strip():
                     fmt = "" if c.number_format == "General" else " fmt=%s" % c.number_format
-                    out.append((ws.title, "[%s!%s] %s%s" % (ws.title, c.coordinate, c.value, fmt)))
+                    out.append((sec, "[%s!%s] %s%s" % (t, c.coordinate, c.value, fmt)))
+                style = xlsx_style(c, base_font)
+                if style:
+                    out.append((sec, "[%s!%s 書式] %s" % (t, c.coordinate, " ".join(style))))
+                if getattr(c, "comment", None) is not None and c.comment.text:
+                    out.append((sec, "[%s!%s コメント] %s" % (t, c.coordinate, c.comment.text)))
                 link = getattr(c, "hyperlink", None)
                 if link is not None:
                     target = (link.target or "") + ("#" + link.location if link.location else "")
-                    out.append((ws.title, "[%s!%s リンク] %s" % (ws.title, c.coordinate, target)))
+                    out.append((sec, "[%s!%s リンク] %s" % (t, c.coordinate, target)))
     return out
 
 
@@ -498,6 +668,20 @@ def main():
             flag("節が変わった", (s, ns), "%s（%s → %s）" % (t, s, ns))
         for kind, labels in pages:  # a page image is declared only by its page label, in the old and the new version
             flag("見た目", labels, kind)
+    xml_parts = []  # (sheet or part name, explained by a changed line)
+    if all(os.path.splitext(x)[1].lower() == ".xlsx" for x in (a.old, a.new)):
+        po, pn = xlsx_sheet_parts(a.old), xlsx_sheet_parts(a.new)
+        touched = {s.partition("!")[0] for s, _ in removed + added} | {s.partition("!")[0] for (s, _), _ in changed} \
+            | {x.partition("!")[0] for (_, x), _ in changed} | {s.partition("!")[0] for s, _, _ in shifted}
+        sheets = {s.partition("!")[0] for s, _ in old + new}
+        for name in sorted(set(po) | set(pn)):
+            if po.get(name) == pn.get(name):
+                continue
+            sheet = norm(name) in sheets
+            explained = (not sheet) or norm(name) in touched
+            xml_parts.append((name, sheet, explained))
+            if sheet and not explained and declared:
+                outside.append(("XML だけ変わった", name, "シートの XML が変わったが、読み取った行には差が無い"))
 
     def render(limit, full):
         out = ["OLD: %s  sha256=%s  %d バイト" % (os.path.basename(a.old), old_sha[:16], old_size),
@@ -514,6 +698,16 @@ def main():
                     out.append("（ほか %d 行は表示を省略。全文は --out で）" % (len(items) - limit))
         if visual:
             out += ["\n見た目の比較（--visual）"] + visual
+        if xml_parts:
+            out.append("\nxlsx の中の部品（XML）で変わったもの")
+            for name, sheet, explained in xml_parts:
+                if not sheet:
+                    out.append("- %s（ブック全体の部品。書式・名前・図などの変更で変わる）" % name)
+                elif explained:
+                    out.append("- シート「%s」（上の行の差で説明がつく）" % name)
+                else:
+                    out.append("- シート「%s」：**行の差は無いのに XML が変わった**。図の位置・保存し直し・この道具が読まない設定の"
+                               "変更のどれか。--visual で見た目を確かめる" % name)
         if declared:
             out.append("\n宣言外の変更（%d 件）" % len(outside))
             out += ["- [%s] %s：%s" % (k, s, t if full else clip(t, 200)) for k, s, t in outside]
