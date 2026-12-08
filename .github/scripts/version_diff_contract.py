@@ -111,6 +111,8 @@ def main() -> int:
         help_text()
         office_and_pdf(tmp)
         xlsx_formatting(tmp)
+        office_formatting(tmp)
+        xlsx_review_cases(tmp)
     package_gate()
     print("version_diff contract: ok")
     return 0
@@ -359,6 +361,93 @@ def xlsx_formatting(tmp: str) -> None:
     expect("xlsx row height outside the declaration", run(old, taller, "--declared", "Data!A5").returncode, 3)
     expect("xlsx row height of a declared cell's row", run(old, taller, "--declared", "Data!B2").returncode, 0)
     expect("xlsx row height declared by sheet", run(old, taller, "--declared", "Data").returncode, 0)
+
+
+def office_formatting(tmp: str) -> None:
+    """A highlight in docx and a moved or recoloured shape in pptx are changes even with the text unchanged."""
+    try:
+        import docx
+        import pptx
+        from docx.enum.text import WD_COLOR_INDEX
+        from pptx.dml.color import RGBColor
+        from pptx.util import Inches
+    except ImportError:
+        if os.environ.get("VERSION_DIFF_REQUIRE_RENDERERS") == "1":
+            raise SystemExit("version_diff contract: docx/pptx formatting cases required but python-docx/pptx missing")
+        print("version_diff contract: docx/pptx formatting cases skipped (missing: python-docx or python-pptx)")
+        return
+
+    def doc(path: Path, mark: bool) -> str:
+        d = docx.Document()
+        d.add_heading("Alpha", 1)
+        run = d.add_paragraph().add_run("the answer")
+        if mark:
+            run.font.highlight_color = WD_COLOR_INDEX.YELLOW
+        d.add_heading("Beta", 1)
+        d.add_paragraph("other text")
+        d.save(path)
+        return str(path)
+
+    old, new = doc(Path(tmp, "hl_old.docx"), False), doc(Path(tmp, "hl_new.docx"), True)
+    if "蛍光=" not in run(old, new).stdout:
+        raise SystemExit("version_diff contract: docx highlight not listed")
+    expect("docx highlight outside the declaration", run(old, new, "--declared", "Beta").returncode, 3)
+    expect("docx highlight inside the declaration", run(old, new, "--declared", "Alpha").returncode, 0)
+
+    def deck(path: Path, shift: int, red: bool) -> str:
+        p = pptx.Presentation()
+        slide = p.slides.add_slide(p.slide_layouts[6])
+        box = slide.shapes.add_textbox(Inches(1 + shift), Inches(1), Inches(3), Inches(1))
+        r = box.text_frame.paragraphs[0].add_run()
+        r.text = "title"
+        if red:
+            r.font.color.rgb = RGBColor(255, 0, 0)
+        p.save(path)
+        return str(path)
+
+    base = deck(Path(tmp, "mv_old.pptx"), 0, False)
+    moved, red = deck(Path(tmp, "mv_new.pptx"), 1, False), deck(Path(tmp, "red_new.pptx"), 0, True)
+    expect("pptx shape moved, other slide declared", run(base, moved, "--declared", "2枚目").returncode, 3)
+    expect("pptx shape moved, its slide declared", run(base, moved, "--declared", "1枚目").returncode, 0)
+    if "字の色=FF0000" not in run(base, red).stdout:
+        raise SystemExit("version_diff contract: pptx run colour not listed")
+
+
+def xlsx_review_cases(tmp: str) -> None:
+    """Each cell keeps its own line; a changed conditional-format threshold is a change; gradient fills read."""
+    try:
+        import openpyxl
+        from openpyxl.formatting.rule import CellIsRule
+        from openpyxl.styles import GradientFill, PatternFill
+    except ImportError:
+        if os.environ.get("VERSION_DIFF_REQUIRE_RENDERERS") == "1":
+            raise SystemExit("version_diff contract: xlsx review cases required but openpyxl missing")
+        print("version_diff contract: xlsx review cases skipped (missing: openpyxl)")
+        return
+
+    def book(path: Path, fill_a1: bool, b1: str, threshold: str) -> str:
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "S"
+        ws["B1"] = b1
+        ws["D4"] = 5
+        ws["C3"].fill = GradientFill(stop=("FF0000", "0000FF"))
+        if fill_a1:
+            ws["A1"].fill = PatternFill("solid", fgColor="FFFF00")
+        ws.conditional_formatting.add("D4", CellIsRule(operator="greaterThan", formula=[threshold],
+                                                       fill=PatternFill("solid", bgColor="FF0000")))
+        wb.save(path)
+        return str(path)
+
+    base = book(Path(tmp, "rv_base.xlsx"), False, "old", "10")
+    both = book(Path(tmp, "rv_both.xlsx"), True, "new", "10")
+    cf = book(Path(tmp, "rv_cf.xlsx"), True, "old", "20")
+    expect("gradient fill in an unchanged cell", run(base, base).returncode, 0)
+    report = run(base, both).stdout
+    if "[S!B1] old\n  → [S!B1] new" not in report or "- [S!A1 書式] 塗り=FFFF00" not in report:
+        raise SystemExit("version_diff contract: A1 formatting and B1 value not shown as their own lines")
+    expect("conditional-format threshold outside the declaration", run(base, cf, "--declared", "S!A1").returncode, 3)
+    expect("conditional-format threshold declared", run(base, cf, "--declared", "S!A1", "--declared", "S").returncode, 0)
 
 
 def office_and_pdf(tmp: str) -> None:
