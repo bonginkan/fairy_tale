@@ -79,7 +79,8 @@ People concentrate on deciding and looking; AI agents carry everything else.
      people cleared for night contact (the owner) are mentioned; everyone else
      the next morning. If waiting until morning would miss the due date, write
      it on the sheet as awaiting a decision and tell the owner (the owner may
-     be mentioned at night).
+     be mentioned at night; a night mention is repeated the next morning,
+     because the owner may be asleep).
    - When a source could not be read, write on the sheet that it could not be
      read. Never leave the field silently blank.
    - The list, and every notice, report and document built from it (the

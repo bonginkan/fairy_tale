@@ -201,7 +201,17 @@
       "old_body_start": 17882,
       "old_body_end": 21342,
       "body_sha256": "a78eb3044755ebdf35ff0b91f414ec27f8b11fd8ecc3dd015be116972cbf98f8",
-      "route_hint": "Use this before starting or modifying any persistent agent loop, scheduled"
+      "route_hint": "Use this before starting or modifying any persistent agent loop, scheduled",
+      "evolution": [
+        {
+          "current_body_sha256": "650165713880f9c1de1b16844da7192300957d272d22ade025bdbfaf8667e873",
+          "supersedes_body_sha256": "a78eb3044755ebdf35ff0b91f414ec27f8b11fd8ecc3dd015be116972cbf98f8",
+          "issue": "https://github.com/bonginkan/fairy_tale/issues/138",
+          "issue_anchor": "deadline-bound decision",
+          "issue_node_id": "I_kwDOS59HQ88AAAABqe0m3Q",
+          "reason": "allow an owner mention for a decision the owner must make that cannot wait for the next scheduled decision report without missing a deadline, and repeat a night mention the next morning"
+        }
+      ]
     },
     {
       "title": "Spiral engineering revolution record",
