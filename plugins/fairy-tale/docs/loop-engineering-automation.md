@@ -306,10 +306,12 @@ before raising autonomy or scope, and the terminal landing criteria.
   in the project thread without mentioning the owner.
 - Mention the owner only when starting the run thread, at tri-MISA
   agreement, approval, final sign-off, or major escalation milestones, and when
-  the owner must make a decision that cannot wait for the next scheduled report
-  without missing a deadline. Do not mention the owner for every checkpoint,
-  action, or routine status update. If such a decision mention goes out at
-  night, mention the owner again the next morning; the owner may be asleep.
+  the owner must make a decision that cannot wait for the next scheduled
+  decision report (for project work, the weekly sheet) without missing a
+  deadline. A routine status update is not a decision report. Do not mention
+  the owner for every checkpoint, action, or routine status update. If such a
+  decision mention goes out at night, mention the owner again the next morning;
+  the owner may be asleep.
 - Keep agent Do Not Disturb windows separate from owner visibility. A DND
   window can suppress direct pings, exclude an agent from implementation-owner
   assignment, or force safe-boundary handoff without hiding owner-visible
@@ -331,7 +333,9 @@ Suggested thread bootstrap:
 objective:
 repo:
 loop profile:
-owner mention: thread start only; later only tri-MISA agreement / approval / major escalation
+owner mention: thread start only; later only tri-MISA agreement / approval / major escalation,
+               or a deadline-bound owner decision as defined in the owner-mention rule above
+               (a night mention of it is repeated the next morning)
 do-not-disturb: per-agent windows with timezone, mode, override, and resume policy
 silent-loop auto-resume: last activity, next expected touch, threshold, wake actuator, retry cap
 spiral: altitude axis, risk item, burn-down evidence, double-loop eval, landing condition
@@ -589,7 +593,9 @@ loop_id: fairy-tale-loop-pilot
 repo: bonginkan/fairy_tale
 project channel/thread: created or linked by CC MISA
 owner mention: Jun at thread start; later only tri-MISA agreement, approval,
-               final sign-off, or major escalation milestones
+               final sign-off, or major escalation milestones, or a
+               deadline-bound owner decision as defined in the owner-mention
+               rule above (a night mention of it is repeated the next morning)
 cadence: manual until scheduler and channel binding are verified
 sources: this Discord thread, GitHub issues/PRs/checks, residency checks,
          skill/plugin install targets, and source updates

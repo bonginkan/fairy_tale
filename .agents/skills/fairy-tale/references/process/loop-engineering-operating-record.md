@@ -44,10 +44,11 @@ Required invariants:
 - Keep owner visibility and owner mentions separate. Routine status and
   checkpoint updates should be posted where the owner can see them without
   mention. Mention the owner only at thread start, at tri-MISA agreement,
-  approval, final sign-off, or major escalation milestones, and for a decision
-  that cannot wait for the next scheduled report without missing a deadline. If
-  such a decision mention goes out at night, mention the owner again the next
-  morning.
+  approval, final sign-off, or major escalation milestones, and when the owner
+  must make a decision that cannot wait for the next scheduled decision report
+  (for project work, the weekly sheet) without missing a deadline. A routine
+  status update is not a decision report. If such a decision mention goes out
+  at night, mention the owner again the next morning.
 - Check human-set Do Not Disturb operating windows before assigning roles,
   starting new mutations, posting non-urgent mentions, or escalating routine
   blockers. DND constrains timing and routing; it never grants additional
