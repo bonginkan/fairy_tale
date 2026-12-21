@@ -15,6 +15,12 @@
 - First run a non-suppressible closure check: stated or observed `N` is not
   automatically verified exhaustive `N`. Do not skip the audit because a count
   was stated, numbered, implied, or apparently known.
+- In a review loop the closure check and Tier A run once per deliverable, in
+  round one, inside the complete finding set (Helix Speedrun card, W2). Later
+  rounds do not rerun them over the unchanged artifact; they read the frozen
+  finding ledger, the changed hunks or sections, and the safety floor, and a
+  new observation becomes a note for the next version. Non-suppressible means
+  round one may not skip them, not that every round reruns them.
 - **In a removal or simplification effort, the negative-space half works
   against the goal.** When the task is to cut features back — too much has
   accumulated, the surface is to get smaller — surfacing entailed companions

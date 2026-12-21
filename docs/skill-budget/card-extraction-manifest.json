@@ -284,6 +284,14 @@
           "issue_anchor": "excess pass is the main pass",
           "issue_node_id": "I_kwDOS59HQ88AAAABNLx1pw",
           "reason": "a simplification effort inverts the negative-space half: the excess pass leads, the closure check asks what a removal breaks, and companion surfacing returns when the effort turns back to adding"
+        },
+        {
+          "current_body_sha256": "3f0478a5fbf785e5b4c5dadcd2741c647b116ea64829fb60f0d099b9a945e81b",
+          "supersedes_body_sha256": "3bb9f13542d49ff16ca137f5f8a4b5888c1d90f08c91523d3fbd9a870f1c21bc",
+          "issue": "https://github.com/bonginkan/fairy_tale/issues/133",
+          "issue_anchor": "runs once per deliverable, in round one",
+          "issue_node_id": "I_kwDOS59HQ88AAAABkJmyng",
+          "reason": "in a review loop the non-suppressible closure check and Tier A run once per deliverable in round one; later rounds read the frozen ledger, the changed sections, and the floor, so every round stops reading as a first round"
         }
       ]
     },

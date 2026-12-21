@@ -75,6 +75,7 @@ Route with the table below and read the linked card before applying a pattern; t
 | Fuzzy-First: build on the model, correct at the failures | Use when building or reviewing a product feature that calls an LLM: before adding a rule, classifier, or enumeration around it, and before splitting its conversation into stateless calls. | `references/cards/fuzzy-first-mechanism-only-at-the-exceptions.md` |
 | Edison Ship Gate: dev-deploy threshold | Use when an increment could reach a real non-production surface humans can exercise. | `references/cards/edison-ship-gate.md` |
 | Helix Speedrun (RTA) Harness: elapsed time is usage | Use for every Helix increment and every agent-to-agent loop the owner has asked to finish, from the directive to the merge or the handover. | `references/cards/helix-speedrun-rta-harness.md` |
+| Project Management Principles | Use when agents run a client project end to end: one decider and one AI holding the whole, a deliverable list rebuilt daily, stopped rows, and counting human interventions. | `references/cards/project-management-principles.md` |
 
 ## Default workflow
 
@@ -211,7 +212,10 @@ Route with the table below and read the linked card before applying a pattern; t
      Speedrun (RTA) Harness. Elapsed time is usage; start the clock at the
      directive, take only the owner-sanctioned warps, and record the splits
      and time sinks in the Helix run split record. The category fixes the
-     finish line; the route is free; a banned glitch voids the run.
+     finish line; the route is free; a banned glitch voids the run. Review
+     rounds stay short: an entry sheet before review and a ledger frozen
+     after round one; code keeps the round cap, and other deliverables run
+     until their sign-offs are in.
    - For forming a multi-agent trio, or assigning roles inside a loop: use the
      `Usage-Aware Multi-Agent Load Balancer` card and its Usage Reading
      Reference. Settle composition before capacity — a three-party helix

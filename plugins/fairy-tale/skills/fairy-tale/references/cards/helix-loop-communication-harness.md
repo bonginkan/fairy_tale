@@ -42,6 +42,18 @@ source / run / receipt refs:
   canonical store and reference it the same way, pinned by content hash;
   reverting to chat attachments is not the fallback. See
   `references/cards/github-is-the-exchange-surface.md`.
+- **A review request carries the round.** It names the entry sheet, the round
+  number, and each reviewer's perspective; from round two it carries the
+  frozen finding ledger and the map from ledger number to changed hunk or
+  section, or to pending for an item with the decider (Helix Speedrun card,
+  review shape and W2–W4). A reviewer who
+  receives a request whose entry sheet has a blank field, or a third-round
+  code request without a named cause in the split record, answers
+  with that gap instead of reviewing. A finding reply gives each blocker its
+  ledger number and source, and lists notes separately from blockers.
+- When the requester changes what is asked, the handoff says so, links the
+  rewritten entry sheet, and restarts the round count; the change is not
+  reported as a review round.
 - **Report:** lead with the current verdict or outcome, then immutable
   artifact/check references. **Notify:** name the state transition and the
   next actor. **Consult:** state the blocker, bounded options, recommendation,
@@ -85,7 +97,8 @@ source / run / receipt refs:
   recorded for that increment become stale and are re-collected, including when
   the change is described as test-only, documentation-only, or cosmetic. State
   which prior sign-offs are carried as unchanged-artifact evidence and which
-  are re-requested.
+  are re-requested. A re-collected sign-off reads the frozen ledger, the fix
+  map, and the floor; it is not a fresh first round.
 - Run the implementation's test code and read CI/CD results immediately before
   the merge, on the head that carries the increment's required sign-offs with
   no blocker open, and nowhere else in the loop. Where the effort has no
