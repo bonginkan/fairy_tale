@@ -331,7 +331,9 @@ Suggested thread bootstrap:
 objective:
 repo:
 loop profile:
-owner mention: thread start only; later only tri-MISA agreement / approval / major escalation
+owner mention: thread start only; later only tri-MISA agreement / approval / major escalation,
+               or a decision that cannot wait for the next scheduled report without missing a
+               deadline (a night mention of it is repeated the next morning)
 do-not-disturb: per-agent windows with timezone, mode, override, and resume policy
 silent-loop auto-resume: last activity, next expected touch, threshold, wake actuator, retry cap
 spiral: altitude axis, risk item, burn-down evidence, double-loop eval, landing condition
@@ -592,7 +594,9 @@ loop_id: fairy-tale-loop-pilot
 repo: bonginkan/fairy_tale
 project channel/thread: created or linked by CC MISA
 owner mention: Jun at thread start; later only tri-MISA agreement, approval,
-               final sign-off, or major escalation milestones
+               final sign-off, or major escalation milestones, or a decision
+               that cannot wait for the next scheduled report without missing
+               a deadline (a night mention of it is repeated the next morning)
 cadence: manual until scheduler and channel binding are verified
 sources: this Discord thread, GitHub issues/PRs/checks, residency checks,
          skill/plugin install targets, and source updates

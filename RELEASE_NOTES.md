@@ -4,9 +4,11 @@
 
 - **The loop records allowed an owner mention only at milestones.** A
   decision the owner must make before the next scheduled report, or a
-  deadline is missed, had no place to go. The loop engineering records now
-  allow that mention too. When it goes out at night, the owner is mentioned
-  again the next morning, because the owner may be asleep (#138).
+  deadline is missed, had no place to go. The loop engineering records and
+  their thread bootstrap templates now allow that mention too. When it goes
+  out at night, the owner is mentioned again the next morning, because the
+  owner may be asleep; the project management principles card says the same
+  (#138).
 
 ## 0.2.46 — Project management principles
 
