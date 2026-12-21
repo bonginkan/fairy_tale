@@ -304,9 +304,12 @@ before raising autonomy or scope, and the terminal landing criteria.
   free-form discussion of another thread's live scope inside the wrong thread.
 - Keep owner visibility and owner mentions separate. Post normal checkpoints
   in the project thread without mentioning the owner.
-- Mention the owner only when starting the run thread and at tri-MISA
-  agreement, approval, final sign-off, or major escalation milestones. Do not
-  mention the owner for every checkpoint, action, or routine status update.
+- Mention the owner only when starting the run thread, at tri-MISA
+  agreement, approval, final sign-off, or major escalation milestones, and when
+  the owner must make a decision that cannot wait for the next scheduled report
+  without missing a deadline. Do not mention the owner for every checkpoint,
+  action, or routine status update. If such a decision mention goes out at
+  night, mention the owner again the next morning; the owner may be asleep.
 - Keep agent Do Not Disturb windows separate from owner visibility. A DND
   window can suppress direct pings, exclude an agent from implementation-owner
   assignment, or force safe-boundary handoff without hiding owner-visible
